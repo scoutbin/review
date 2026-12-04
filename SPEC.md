@@ -4,38 +4,23 @@ Status: `draft`. Pre-1.0, subject to change.
 
 ## 1. Purpose and users
 
-review turns a git change into deterministic facts for a reviewer: an AI agent or a person. It states what changed, how complex it became and what a reader should look at.
+review turns a git change into deterministic facts for a reviewer, an AI agent or a person: what changed, how complex it became and what to look at. It is not a reviewer. It has no LLM, no judgement, no scores and no pass/fail.
 
-review is not a reviewer. It has no LLM, no judgement, no scores and no pass/fail by default.
-
-The scoutbin tools cover the life of a change:
-
-| Tool      | Stage              | Answers                      |
-| --------- | ------------------ | ---------------------------- |
-| `explore` | during development | Context about a codebase     |
-| `review`  | before release     | Facts about a change         |
-| `pin`     | any                | System behaviour of commands |
-| `digest`  | any                | Facts from logs              |
+Job: "Given a change, tell me what it touches and what moved, so I know where to look."
 
 review is built on two shared modules:
 
-- **spine:** CLI framework, releases, installers and the generated install action. spine provides the built-in commands `version`, `info`, `check` and `upgrade`. review does not reuse those names.
-- **syntax:** tree-sitter grammars compiled to WebAssembly, run in a pure Go runtime. No cgo. review supports the languages of syntax: Go, TypeScript, JavaScript, Python, Rust, Java, C# and Bash.
-
-**Problem:** A reviewer reads a diff in file order, line by line. The diff does not say which functions changed, which public API moved or whether tests changed with the code. An agent that reads a raw diff spends tokens on noise and misses structure.
-
-**User:** an AI agent that reviews a change, and a person who wants the same facts in a terminal or a pull request.
-
-**Job:** "Given a change, tell me what it touches and what moved, so I know where to look."
+- **spine:** CLI framework, releases, installers and the generated install action. It provides the commands `version`, `info`, `check` and `upgrade` and the flags `--json`, `--no-color` and `-h`. review does not reuse those names.
+- **syntax:** tree-sitter grammars compiled to WebAssembly, run in a pure Go runtime, no cgo. Languages: Go, TypeScript, JavaScript, Python, Rust, Java, C# and Bash.
 
 ## 2. Core concepts
 
 - **Range:** the two sides of a change, a base and a head (section 3).
-- **Symbol:** a named declaration such as a function, method or type, as defined by syntax. It has a kind, a name, a signature, a container, whether it is exported and a line range.
-- **Changed symbol:** a symbol that is added, removed or modified between base and head. A symbol is modified when any line of its range changed.
+- **Symbol:** a named declaration such as a function, method or type, as syntax defines it: kind, name, signature, container, exported, line range.
+- **Changed symbol:** a symbol added, removed or modified between base and head. It is modified when any line of its range, or of the comment above it (section 5), changed.
 - **Function:** a function or method. Complexity is measured per function (section 7).
-- **Skipped file:** a file review counts but does not analyse (section 4).
-- **Sensitive file:** a file named by what it is, such as a manifest, a workflow or an executable script, which a reviewer reads whatever its content (section 4).
+- **Skipped file:** a file review counts but does not read (section 4.2).
+- **Sensitive file:** a file named by what it is, such as a manifest, a workflow or an executable script, which a reviewer reads whatever its content (section 4.3).
 - **Fact:** a statement derived from the two sides alone. Same input, same fact.
 
 ## 3. Range
@@ -49,20 +34,18 @@ review is built on two shared modules:
 | `review <cmd> --staged`      | `HEAD`                                      | The index (`git diff --staged`)                        |
 | `review <cmd> --unstaged`    | The index                                   | The working tree and untracked files (`git diff`)      |
 
-The three flags work on `summary` and `diff`. They are mutually exclusive, and a usage error (exit 2) together with a range or `-`. The JSON scope of each call is `branch` (no flag), `uncommitted`, `staged`, `unstaged` or `commits` (`A..B`, `A...B`); a patch on stdin has `source` instead.
+- `A...B` is the range of a pull request as GitHub shows it. An explicit range compares commits only and does not read the working tree.
+- The scope flags work on `summary` and `diff`. They are mutually exclusive and a usage error (exit 2) together with a range or `-`.
+- The default branch is the branch `refs/remotes/origin/HEAD` points to, else `main`, `master`, `origin/main`, `origin/master` in that order. If none exists, review exits 2 and asks for an explicit range.
+- The working tree side holds staged and unstaged changes of tracked files and untracked files that are not ignored. It is in the scopes `branch`, `uncommitted` and `unstaged`. Each untracked file is read as an added file and gets the fact `untracked, not in git`. An untracked symlink is shown as its target and never followed. Only the first 5,000 untracked files are read, each up to 1 MiB, and the rest are `large` and unread.
+- Local scopes read the index and the working tree and never write to them. The staged side is read from the index blobs.
+- In a repository without commits, `--staged` and `--uncommitted` compare against the empty tree. The default range needs a commit.
+- A repository without a merge base (unrelated history, shallow clone) is an error that names the explicit range as the way out.
+- Refs are resolved to SHAs once, up front.
+- `--root <dir>` sets the repository and must itself contain `.git`, else the error is `repo`. Otherwise review walks up from the current directory to the first directory with `.git`.
+- `-` as the range reads a patch from stdin (section 3.1).
 
-- The default branch is the branch `refs/remotes/origin/HEAD` points to. Without it, `main`, then `master`, then `origin/main`, then `origin/master`. If none exists, review exits 2 and asks for an explicit range.
-- The working tree includes staged and unstaged changes to tracked files and untracked files that are not ignored.
-- `A...B` is the range of a pull request, as GitHub shows it.
-- An explicit range compares commits only. The working tree is not read.
-- The scope flags read the index and the working tree without writing to them. The staged side is read from the index blobs, and `.gitattributes` for `--staged` from the index.
-- In a repository without commits, `--staged` and `--uncommitted` compare against the empty tree.
-- Untracked files (not ignored) are in the scopes that include the working tree: no flag, `--uncommitted` and `--unstaged`. Each gets a fact to look at, `untracked, not in git`, as a forgotten `git add` is a common miss.
-- Refs are resolved to SHAs once, up front. Everything after that uses the SHAs.
-- Output always states what was compared, with SHAs for the sides that are commits. When the working tree or the index is a side, it says so.
-- A repository without a merge base (an unrelated history or a shallow clone) is an error that says so and names the explicit range as the way out.
-- `-` as the range reads a unified diff from stdin (section 3.1).
-- `--root <dir>` sets the repository. Otherwise review walks up from the current directory to the first directory with `.git`.
+The JSON scope of a call is `branch` (no flag), `uncommitted`, `staged`, `unstaged` or `commits` (`A..B`, `A...B`). A patch on stdin has `source` instead (section 6).
 
 ### 3.1 Patch from stdin
 
@@ -71,44 +54,41 @@ git diff | review diff
 git diff main...HEAD | review summary
 ```
 
-- With no range argument, no scope flag, no `--root` and stdin that is a pipe or a file, review reads a unified diff from stdin. A scope flag or `--root` names the repository, so a stdin that merely is a pipe, as in many agent harnesses and CI runners, is then not read. `-` as the range does the same explicitly. A terminal on stdin means the default range.
-- The input is the diff as `git diff` writes it. A plain `diff -u` patch is accepted too.
-- The output depends on the input alone. review does not read the repository, so it works on a patch from anywhere.
-- A patch holds only changed lines and some context, not whole files. Of the context, only the line nearest each side of a run is kept, so the output matches that of a git range for the same change. Changes are grouped by the function name git puts in each hunk header, not by parsed symbols. Complexity and API changes are not available, and the output says so.
-- What a patch reduces to:
-  - Skipped files (section 4) are dropped and counted. They still count as sensitive files when their path or mode says so.
-  - `index` lines are dropped, and so are all context lines but the one next to each run. File mode lines are kept as the modes of the file (section 5).
-  - Pure renames and mode changes become one line each.
-  - A deleted file becomes one line with its removed line count. Its body is not shown.
-  - Binary file changes become a count.
-- Input over 64 MiB is an error. Empty input means no changes.
+- With no range, no scope flag, no `--root` and a stdin that is a pipe or a file, review reads a unified diff from stdin. A scope flag or `--root` names the repository, so a stdin that merely is a pipe, as in agent harnesses and CI runners, is then not read. `-` does the same explicitly, and `--root` with `-` is a usage error. A terminal on stdin means the default range.
+- The input is a diff as `git diff` writes it. A plain `diff -u` patch is accepted. Input over 64 MiB, a read failure, or a malformed hunk is an error (JSON code `input`). Text with no diff lines gives no changes, as empty input does.
+- The output depends on the patch alone. review does not read the repository.
+- A patch holds changed lines and some context, not whole files. Only the context line nearest each side of a run is kept, so the output matches that of a git range for the same change. Changes are grouped by the function name git puts in each hunk header, not by parsed symbols. Symbols, API and complexity are not available, and the output says so.
+- Skipped files (section 4.2) are dropped and counted. Pure renames and mode changes are one line each. A deleted file is one line with its removed line count. Binary changes are a count. Sensitive file facts that need only a path or a mode (section 4.3), and credentials (section 4.7), are the same as for a git range. Dependency and workflow changes need sources and are not read.
 
 ## 4. Git and parsing
 
-- git runs with a fixed argument list and never through a shell.
-- Refs are passed after `--end-of-options`.
-- Hunks come from `git diff --no-ext-diff --no-textconv --histogram -U1 --find-renames`. User diff drivers and git settings cannot change the output.
-- The content of both sides is read through one `git cat-file --batch` process. In the default range, the head side is read from the working tree instead. Symlinks are not followed.
-- Both sides of every changed file are parsed with syntax.
-- A renamed file keeps its symbols: base and head are matched under the old and the new path.
-- A file that does not parse, has no symbols or is in a language without a grammar falls back to plain hunks in `diff`. A file with syntax errors is `partial`: symbols outside the broken region are used.
+### 4.1 Reading
 
-**Skipped files.** These are counted and listed, and their lines are never shown. A skipped file that is a sensitive file (below) still has its sensitive file fact, and its added lines are still scanned for credentials (see Secrets):
+- git runs as described in section 10. Hunks come from `git diff` with a fixed format (histogram algorithm, one line of context, rename detection, no external diff, no textconv), so user diff drivers and git settings cannot change the output. A git output over 64 MiB is an error that asks for a narrower range.
+- Both sides of every changed file are read through one `git cat-file --batch` process. In a scope whose head is the working tree, the head side is read from disk. Symlinks are not followed.
+- Both sides are parsed with syntax. A renamed file is matched under its old and new path.
+- A file falls back to plain hunks in `diff` when its language has no grammar, a side is over 1 MiB or not a regular file, a side has a line over 4 KiB, or it does not parse. These files are counted as unparsed. A file with syntax errors is still parsed: its symbols are kept, and a function with a syntax error inside is unmeasured.
 
-- Lockfiles, such as `go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock` and `poetry.lock`.
-- Generated files: a line matching `Code generated ... DO NOT EDIT.` added within the first 5 lines of a new file, or replacing such a line in an existing file, or a path with the `linguist-generated` attribute. Adding the marker to existing code does not hide it.
-- Vendored paths: a path whose first segment is `vendor` or `node_modules`, or a path with the `linguist-vendored` attribute.
-- Binary files.
-- Minified files: a name ending in `.min.js`, `.min.mjs`, `.min.cjs`, `.min.css` or `.map`, or a file whose non-blank changed lines are all over 4 KiB. A single long line among other lines does not hide the file, and the line is shown in full.
-- Large files, and every file after the first 5,000 in path order.
+### 4.2 Skipped files
 
-A file whose new mode is executable (`100755`) or a symlink (`120000`) is never skipped as a lockfile, vendored, generated or minified. Binary and large still apply.
+A skipped file is counted and listed with its path, reason and added and removed line counts, and its lines are never shown. A binary file has no line counts. A file has one reason. Files after the first 5,000 in path order are `large` whatever else applies. For the others it is the first that applies in this order: lockfile name, vendored path, binary, an attribute or size mark (`linguist-vendored`, `linguist-generated`, over 1 MiB, with `linguist-vendored` taking precedence over a size mark), then the content rules (minified, generated). A skipped file that is sensitive keeps its sensitive file fact, and its added lines are still scanned for credentials.
 
-Attributes are read from the base commit, so the change under review cannot mark its own paths. For `unstaged`, whose base side is the index, they are read from `HEAD`. This holds for the attributes that make git treat text as binary too. Without a base commit no attribute applies.
+| Reason      | Rule                                                                                                                                                                                                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lockfile`  | Base name (case-sensitive) `go.sum`, `go.work.sum`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`, `composer.lock`, `Gemfile.lock` or `packages.lock.json` |
+| `vendored`  | First path segment `vendor` or `node_modules`, or the `linguist-vendored` attribute                                                                                                                                                                                                 |
+| `binary`    | A binary file                                                                                                                                                                                                                                                                       |
+| `large`     | A file over 1 MiB (the working tree file by its size on disk, any other by its object), and every file after the first 5,000 in path order                                                                                                                                          |
+| `generated` | The `linguist-generated` attribute, or a line matching `Code generated ... DO NOT EDIT.` (optionally after `//`, `#`, `/*` or `*`) on one of the first 5 lines of a new file or replacing such a line in an existing file. Adding the marker to existing code does not hide it      |
+| `minified`  | A name ending in `.min.js`, `.min.mjs`, `.min.cjs`, `.min.css` or `.map`, or a file whose non-blank changed lines are all over 4 KiB. One long line among others does not hide the file, and it is shown in full                                                                    |
 
-**Sensitive files.** A file is sensitive when its path or mode says what it is. The kinds need only paths and modes, so a patch on stdin gives the same facts as a git range, except the dependency changes below. They are always on, and every file counts, whatever the skip reason and the 5,000 file limit. A file is matched on its new path, and for a rename on its old path too, so a file renamed away from a sensitive path still has the fact. A deleted file is matched on the path it had. Matching is case-insensitive.
+A file whose new mode is executable (`100755`) or a symlink (`120000`) is never skipped as lockfile, vendored, generated or minified. Binary and large still apply.
 
-review names a kind after what the file is, and does not judge the change. A file has one fact with every kind it matches, in the order of this table:
+Attributes are read from the base commit, so the change under review cannot mark its own paths. For `--unstaged` they are read from `HEAD`. The same holds for attributes that make git treat text as binary. Without a base commit no attribute applies.
+
+### 4.3 Sensitive files
+
+A file is sensitive when its path or mode says what it is. The kinds need only paths and modes. They are always on and cover every file, whatever its skip reason and the 5,000 file limit. A file is matched on its new path and, for a rename, its old path, and a deleted file on the path it had. Matching is case-insensitive. A file has one fact with every kind it matches, in the order of this table:
 
 | Kind         | Matches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -116,15 +96,19 @@ review names a kind after what the file is, and does not judge the change. A fil
 | `ci`         | At any depth: `action.yml`, `action.yaml`, `.gitlab-ci.yml`, `azure-pipelines.yml`, `Jenkinsfile`. From the root: `.github/workflows/`, `.github/actions/`, `.circleci/`, `.buildkite/`                                                                                                                                                                                                                                                                                                              |
 | `build`      | At any depth: `Makefile`, `GNUmakefile`, `Dockerfile*`, `*.dockerfile`, `docker-compose*.yml`, `docker-compose*.yaml`, `build.rs`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pypirc`, `pip.conf`, `.cargo/config`, `.cargo/config.toml`, `nuget.config`, `go.work`. From the root: `.goreleaser.yml`, `.goreleaser.yaml`, `install.sh`, `install.ps1`, `setup.py`                                                                                                                                        |
 | `governance` | At any depth: `.gitattributes`, `.gitmodules`, `AGENTS.md`, `CLAUDE.md`. From the root: `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`, `.github/dependabot.yml`, `.github/dependabot.yaml`, `renovate.json`, `renovate.json5`, `.github/renovate.json`, `.github/renovate.json5`, `SECURITY.md`, `.github/SECURITY.md`, `docs/SECURITY.md`, `.github/copilot-instructions.md`, `.claude/`, `.cursor/rules/`, `LICENSE*`                                                                      |
-| `mode`       | A file that became executable or is added executable, or whose mode changed between regular modes                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `symlink`    | A symlink added, changed or removed, which is mode `120000` on either side                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `submodule`  | A submodule added, changed or removed, which is mode `160000` on either side                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `mode`       | A file added executable, that became executable, or whose mode changed between regular modes                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `symlink`    | A symlink added, changed or removed (mode `120000` on either side)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `submodule`  | A submodule added, changed or removed (mode `160000` on either side)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-"At any depth" matches the base name, so a manifest under `vendor/` or in a nested package counts, and so does a `Dockerfile` in a subdirectory. A name with a slash, such as `.cargo/config`, matches the end of the path. "From the root" matches the path from the repository root, and a trailing slash takes everything under that directory, so `docs/.github/workflows/ci.yml` and `src/CODEOWNERS` do not match. `*` stops at a slash. A symlink or a submodule has no `mode` kind, only the kind of its type.
+"At any depth" matches the base name, so a manifest under `vendor/` or a nested `Dockerfile` counts. A name with a slash, such as `.cargo/config`, matches the end of the path. "From the root" matches from the repository root, and a trailing slash takes everything under that directory, so `docs/.github/workflows/ci.yml` and `src/CODEOWNERS` do not match. `*` stops at a slash. A symlink or submodule has only the kind of its type, not `mode`.
 
-**Dependency changes.** For a git range, review reads the base and the head side of a changed manifest and reports what changed inside it, as facts of the manifest's sensitive file. A manifest is read by its base name, matched case-insensitively: `go.mod`, `package.json`, `Cargo.toml`, `pyproject.toml` and `requirements*.txt`. Other manifests (`pom.xml`, Gradle, `*.csproj`, `Gemfile`, `composer.json`, `Pipfile`) stay path-only. Lockfiles are read too, as described below. A patch on stdin has no sources, so it has the path fact only. Vendored manifests, which are skipped as vendored, are not read. A manifest renamed in the range is read under its old path for the base side. Nothing is run, and no package manager or network is used.
+**Fact text.** One clause per kind, then what happened: `dependency file, modified`, `ci file, deleted`, `build file, renamed`, `executable, added`, `symlink, added`, `submodule, changed`. A mode change reads `mode 100644 -> 100755`, with other kinds `build file, mode 100644 -> 100755, modified`, and a change of mode alone has no status. A binary file reads `modified`. For a symlink and a submodule `modified` reads `changed` and `deleted` reads `removed`. A manifest, lockfile or workflow that was read adds `: <summary>` (sections 4.4 to 4.6).
 
-Each change has a `name`, a `change` (`added`, `removed`, `changed` or `moved`), the `from` and `to` version or spec, a `scope` and, for a dependency that is not read from the default registry, a `source`. A `changed` entry has a different version or spec, or a different source. review does not compare versions, so it says `changed` and never upgraded or downgraded. Entries are paired by scope and name. A removal and an addition of one name in two scopes of the same group are one `moved` change, with `fromScope` and `scope` for where it was and where it is, and `from` and `to` for its versions, equal when only the scope changed. The groups are `require` and `indirect` in `go.mod`, the dependency tables of `package.json` (`dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`) and of `Cargo.toml` (`dependencies`, `dev-dependencies`, `build-dependencies`), and in `pyproject.toml` the dependency lists (`dependencies`, `optional-dependencies.*`, `dependency-groups.*`) and the Poetry groups. Any other scope change, such as into `overrides`, is a removal and an addition. A requirements line over 1 KiB is one entry named by its first 64 bytes, with the start of the line and a digest of all of it as its spec. Equal entries cancel, so a reordered file has no changes.
+### 4.4 Dependency changes
+
+For a git range, review reads the base and head side of a changed manifest and reports what changed inside it, as facts of the manifest's sensitive file. Nothing is run, and no package manager or network is used. Vendored manifests are not read, and a renamed manifest is read under its old path for the base side.
+
+Manifests are read by base name, case-insensitive: `go.mod`, `package.json`, `Cargo.toml`, `pyproject.toml` and `requirements*.txt`. Other manifests (`pom.xml`, Gradle, `*.csproj`, `Gemfile`, `composer.json`, `Pipfile`) are path-only. Lockfiles are read as in section 4.5.
 
 | Manifest         | Entries read, by scope                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,56 +116,66 @@ Each change has a `name`, a `change` (`added`, `removed`, `changed` or `moved`),
 | `package.json`   | `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `bundleDependencies` (and `bundledDependencies`), `overrides`, `resolutions` and `pnpm.overrides` (nested ones named by their path of keys joined with `>`), and `script` for `preinstall`, `install`, `postinstall`, `prepare` and `prepublish`, which run on install. Other scripts are not read |
 | `Cargo.toml`     | `dependencies`, `dev-dependencies`, `build-dependencies`, `workspace.dependencies`, `target.<cfg>.<section>`, `patch.<registry>` and `replace`. A dependency renamed with `package` is named by the package. Features are not read                                                                                                                                                |
 | `pyproject.toml` | `dependencies`, `optional-dependencies.<extra>`, `dependency-groups.<group>` and `build-system.requires` (PEP 508 strings), `poetry.dependencies`, `poetry.dev-dependencies`, `poetry.group.<group>`, `tool.uv.dev-dependencies` and `tool.uv.sources`                                                                                                                            |
-| `requirements*`  | `requirements` (a PEP 508 line), `editable` (`-e`), `include` (`-r` and `-c`), `index` (`--index-url`, `--extra-index-url`, `--find-links`) and `option` (other options). Comments, line continuations and `--hash` options are dropped, so hashes are not compared                                                                                                               |
+| `requirements*`  | `requirements` (a PEP 508 line), `editable` (`-e`), `include` (`-r` and `-c`), `index` (`--index-url`, `--extra-index-url`, `--find-links`) and `option` (other options). Comments, line continuations and `--hash` options are dropped. A line over 1 KiB is one entry named by its first 64 bytes, with the start of the line and a digest of all of it as its spec             |
 
-Python names are normalised as PEP 503 does: lowercase, with each run of `-`, `_` and `.` as one `-`. A Python URL, VCS or path requirement is named by its `#egg=` fragment, else by its own text. The TOML manifests are read by a parser inside review for the subset they use: tables, arrays of tables, dotted and quoted keys, strings, arrays and inline tables. It checks syntax and not the full specification, and bounds the nesting of values.
+Python names are normalised as PEP 503 does. A Python URL, VCS or path requirement is named by its `#egg=` fragment, else by its own text. The TOML manifests are read by a built-in parser for the subset they use (tables, arrays of tables, dotted and quoted keys, strings, arrays, inline tables) that checks syntax only and bounds nesting at 32 levels.
 
-A `source` is `git` (`git+`, `git@`, `ssh://`, `github:`, `gitlab:`, `bitbucket:`, `gist:`, a `git` key or an `owner/repo` shorthand), `url` (`http://`, `https://` or a `url` key), `path` (`file:`, `link:`, `portal:`, `./`, `../`, `/`, a `path` key, a go.mod `replace` without a version), `alias` (`npm:`), `alt-registry` (a Cargo `registry` key) or `workspace`. A user and password in a URL are replaced by `***`, except the user `git`.
+**Entries and changes.** Entries are paired by scope and name, and equal entries cancel, so a reordered file has no changes. A change has:
 
-A change is notable when it was not removed and its source is `git`, `url`, `path`, `alias` or `alt-registry`, or its scope is `script`, `replace`, `exclude`, `index`, `overrides`, `resolutions`, `pnpm.overrides` or a Cargo `patch.*`. A `workspace` source, a version change of a registry dependency and the `go` line are not notable.
+- `name`, `scope`, and `change`: `added`, `removed`, `changed` or `moved`.
+- `from` and `to`: the version or spec before and after. A `changed` entry has a different version, spec or source. review does not compare versions: it says `changed`, never upgraded or downgraded.
+- `moved`: one name removed from and added to two scopes of the same group. `fromScope` is where it was, `scope` where it is, and `from` and `to` are its versions, equal when only the scope changed. The groups are `require` and `indirect` in `go.mod`, the dependency tables of `package.json` (`dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`) and of `Cargo.toml` (`dependencies`, `dev-dependencies`, `build-dependencies`), and in `pyproject.toml` the dependency lists (`dependencies`, `optional-dependencies.*`, `dependency-groups.*`) and the Poetry groups. Any other scope change, such as into `overrides`, is a removal and an addition.
+- `source`, for a dependency not read from the default registry: `git` (`git+`, `git://`, `git@`, `ssh://`, `github:`, `gitlab:`, `bitbucket:`, `gist:`, a `git` key or an `owner/repo` shorthand), `url` (`http://`, `https://` or a `url` key), `path` (`file:`, `link:`, `portal:`, `./`, `../`, `/`, `~/`, a `path` key, a `go.mod` `replace` without a version), `alias` (`npm:`), `alt-registry` (a Cargo `registry` key) or `workspace`. A user and password in a URL are replaced by `***`, except the user `git`.
 
-**Lockfile changes.** A changed lockfile, though skipped for its lines, is read like a manifest. It is read by its base name: `go.sum` and `go.work.sum`, `package-lock.json` and `npm-shrinkwrap.json` (lockfile versions 1, 2 and 3), `pnpm-lock.yaml`, `yarn.lock` (classic and Berry), `Cargo.lock`, `poetry.lock` and `uv.lock`. `bun.lock`, `bun.lockb`, `pdm.lock`, `Pipfile.lock`, `Gemfile.lock` and `composer.lock` stay path-only, and so does every lockfile of a patch on stdin. Nothing is run, and no package manager or network is used.
+**Notable changes.** A change is notable when it was not removed and its source is `git`, `url`, `path`, `alias` or `alt-registry`, or its scope is `script`, `replace`, `exclude`, `index`, `overrides`, `resolutions`, `pnpm.overrides` or a Cargo `patch.*`. A `workspace` source, a version change of a registry dependency and the `go` line are not notable.
 
-An entry is a package in the scope `locked`, with its version. In `go.sum` a module version is one entry, and its `/go.mod` hash lines are counted apart, as `N go.mod line(s)`, and are only compared to find a changed hash of the same version. In the other formats a package of the same name in two versions, as `node_modules/a` and `node_modules/x/node_modules/a`, is two entries. Equal entries cancel. The rest are paired by name, first the entries with the same version, then the others in version order. A pair of the same version whose integrity hash or checksum differs is a `changed` entry with `integrityChanged` set, and its `from` and `to` are equal. An entry with a different version or source is `changed` as in a manifest, and the others are `added` or `removed`. Hashes are compared and never shown. A Cargo package without a source is a member of the workspace or a path dependency, and an editable or virtual package of `uv.lock` is a member, with the `workspace` source. Neither is notable.
+**Facts.**
 
-The `source` follows from where the lockfile resolves the package, and `origin` is the host, or the URL for a `git`, `url` or `path` source, cut at 256 bytes, without its user, password or query. The default registries are `registry.npmjs.org` and `registry.yarnpkg.com` for npm and Yarn, the crates.io index for Cargo, and `pypi.org` and `files.pythonhosted.org` for Python. Another host that serves a package under `/-/` is an `alt-registry`, and any other URL is `url`.
+- The manifest's fact ends with `: <summary>`: the counts of its changes, as `2 added, 1 removed, 3 changed, 1 moved`, or `no dependency changes`, or `not parsed`. A manifest or lockfile that is not read has no summary.
+- Each notable change is one more fact of the kind `dependency`, right after its file at the same rank, with the dependency in the symbol column. The text is `<scope>[, <source> source] <change>: <spec>`, `<from> -> <to>` for a change, `<from scope> -> <scope>` for a move, with specs cut at 60 bytes. A `script` reads `install script added: node setup.js`. Example: `dependencies, git source changed: ^1.0.0 -> github:x/a#abc`.
+- At most 5 notable changes of a file are listed. A file with more adds `, N notable not listed` to its own fact. A 200-package upgrade is one line.
+- `summary --all` follows its other sections with a block per manifest, `dependencies: <path>`, one line per change, sorted by scope and name: `  <scope>  <name>  <change>`, where change is `added 1.0`, `removed 1.0`, `1.0 -> 2.0`, `moved 1.0` or `moved 1.0 -> 1.1` (scope shown as `from -> to`), cut at 200 bytes, followed by ` (git source: <origin>)` for a source or ` (integrity changed)`. A block lists at most 500 changes and ends with `+N more, see --json`.
 
-A lockfile change is notable, as a fact of its own listed after its lockfile, when it has the same name and version with another integrity hash or checksum, or when its source is `git`, `url`, `path`, `alias` or `alt-registry`. A move from the default registry to another one counts as an added source and a move back does not. The facts with a changed integrity come first, then the others, and the cap of 5 and the `, N notable not listed` suffix of manifests apply. The text is `locked, integrity changed, same version: 1.2.3 (<origin>)`, or `locked, <source> source <change>: <spec> (<origin>)`.
+**Not parsed.** A manifest is `not parsed` when a side is not valid JSON, TOML or an object, is over 1 MiB or not a regular file, has more than 2,000 entries, is a symlink or submodule, or comes after the first 50 manifests of the change. This never fails the run: the manifest keeps its path fact and says `not parsed`.
 
-A lockfile changed with no manifest of its ecosystem changed in its directory is one more fact of the kind `dependency`, `lockfile changed without a manifest change`, ranked with the sensitive files. For the lockfiles of a workspace (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `uv.lock` and `pdm.lock`) a manifest below the lockfile counts too. A change of mode alone has no such fact. The manifests are `go.mod` for `go.sum`, `go.work` for `go.work.sum`, `package.json` for the npm family, `Cargo.toml`, `pyproject.toml` for Poetry, uv and PDM, `Pipfile`, `Gemfile` and `composer.json`. The fact is given for the path-only lockfiles too.
+### 4.5 Lockfile changes
 
-A lockfile is read up to 32 MiB per side, 50000 packages per side and, for the TOML formats, 8 MiB and 100000 table headers. Only the first 10 changed lockfiles of a change are read. Beyond a limit, or when the file is not valid in its format, the lockfile is not parsed, and its fact ends with `: not parsed: <reason>`, with a reason of `over 32 MiB`, `over 50000 packages`, `invalid or unsupported format`, `unreadable` or `after the first 10 lockfiles`. Parsing time is linear in the size of the file.
+A changed lockfile, though skipped for its lines, is read like a manifest, by base name: `go.sum` and `go.work.sum`, `package-lock.json` and `npm-shrinkwrap.json` (lockfile versions 1, 2 and 3), `pnpm-lock.yaml`, `yarn.lock` (classic and Berry), `Cargo.lock`, `poetry.lock` and `uv.lock`. `bun.lock`, `bun.lockb`, `pdm.lock`, `Pipfile.lock`, `Gemfile.lock` and `composer.lock` are path-only, and so is every lockfile of a patch on stdin.
 
-A manifest is `not parsed` when a side is not valid JSON, TOML or an object, is over 1 MiB or not a regular file, has more than 2,000 entries, is a symlink or a submodule, or comes after the first 50 manifests of the change. This never fails the run: the manifest keeps its path fact and says `not parsed`.
+- An entry is a package with scope `locked` and its version. A package in two versions, as `node_modules/a` and `node_modules/x/node_modules/a`, is two entries. In `go.sum` a module version is one entry, and its `/go.mod` hash lines are counted apart (scope `go.mod`, shown as `N go.mod line(s)`) and only compared to find a changed hash of the same version.
+- Equal entries cancel. The rest are paired by name, first those with the same version, then the others in version order. A pair of the same version whose integrity hash or checksum differs is `changed` with `integrityChanged` set and equal `from` and `to`. Other pairs are `changed`, `added` or `removed` as in a manifest. Hashes are compared and never shown.
+- A Cargo package without a source, and an editable or virtual `uv.lock` package, is a workspace member with the `workspace` source and is not notable.
+- `source` follows from where the lockfile resolves the package, and `origin` is the host, or the URL for a `git`, `url` or `path` source, cut at 256 bytes, without user, password or query. The default registries are `registry.npmjs.org` and `registry.yarnpkg.com` (npm, Yarn), the crates.io index (Cargo), and `pypi.org` and `files.pythonhosted.org` (Python). Another host serving a package under `/-/` is an `alt-registry`, and any other URL is `url`.
+- A lockfile change is notable when it has the same name and version with another integrity hash or checksum, or its source is `git`, `url`, `path`, `alias` or `alt-registry`. A move from the default registry to another counts as an added source and a move back does not. Notable facts follow the file as in section 4.4, those with a changed integrity first, with the same cap of 5 and `--all` block (scope `locked`). The text is `locked, integrity changed, same version: 1.2.3 (<origin>)` or `locked, <source> source <change>: <spec> (<origin>)`.
+- A lockfile changed with no manifest of its ecosystem changed in its directory adds a fact of the kind `dependency`, `lockfile changed without a manifest change`, ranked with the sensitive files, and sets `lockfileOnly`. For the lockfiles of a workspace (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `uv.lock`, `pdm.lock`) a manifest below the lockfile counts too. A change of mode alone has no such fact. The manifests are `go.mod` for `go.sum`, `go.work` for `go.work.sum`, `package.json` for the npm family, `Cargo.toml`, `pyproject.toml` for Poetry, uv and PDM, `Pipfile`, `Gemfile` and `composer.json`. Path-only lockfiles get this fact too.
+- Limits: 32 MiB and 50,000 packages per side, for the TOML formats 8 MiB and 100,000 table headers, and the first 10 changed lockfiles of a change. Beyond a limit, or for a file that is invalid in its format, the lockfile is not parsed and its fact ends with `: not parsed: <reason>`, with reason `over 32 MiB` (`over 8 MiB` for the TOML formats), `over 50000 packages`, `invalid or unsupported format`, `unreadable`, `symlink or submodule` or `after the first 10 lockfiles`.
 
-Each skipped file is listed with its path, its reason and its added and removed line counts, so a reader sees what was left out. A file without read lines, such as a binary file or a large file that was not read, shows no line counts.
+### 4.6 Workflow changes
 
-**Workflow changes.** For a git range, review reads the base and the head side of a changed GitHub Actions workflow (`.github/workflows/*.yml` and `*.yaml`, directly in that directory) or composite action file (`action.yml` and `action.yaml` anywhere else) and reports what the change introduced or altered, as facts of the file's sensitive file. It compares the two sides and does not look at hunks, so a line that moved or an old finding is not reported. A new file is compared with an empty one, and a deleted file has no findings. A patch on stdin has no sources and gives the path fact only. Vendored files are not read. Nothing is run.
+For a git range, review reads the base and head side of a changed GitHub Actions workflow (`.github/workflows/*.yml` and `*.yaml`, directly in that directory) or composite action file (`action.yml` and `action.yaml` elsewhere) and reports what the change introduced or altered, as facts of the file's sensitive file. It compares the two sides, not hunks, so a line that moved or an old finding is not reported. A new file is compared with an empty one. A deleted file, a mode-only change and a vendored file are not read. A patch on stdin gives the path fact only. Nothing is run.
 
-The rules are:
+| Rule          | Reported when                                                                                                                                                                                                                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trigger`     | `pull_request_target` or `workflow_run` is an event of the head and not of the base. `on` may be a scalar, sequence or map, in block or flow form. Workflows only                                                                                                                                                |
+| `permissions` | A scope of the workflow or a job is `write` or `write-all` in the head where the base did not grant it, or a `permissions` key that restricted the base is removed. Narrowed or kept keys are not reported. A job without its own key takes the workflow's. Workflows only                                       |
+| `uses`        | A step or job `uses` is new or its ref changed, and it is not pinned to a 40-digit hexadecimal commit. A local `./` path and a `docker://` image with a `sha256:` digest are pinned. A pinned `uses` that is added or whose commit changes is also a finding, but not notable. An unchanged step is not reported |
+| `injection`   | An expression `${{ ... }}` in a `run:` or in the `script:` of `actions/github-script` reads an untrusted context that the same job and script kind did not read in the base. Only expressions in scripts count: a value that goes through `env:` and is used as a shell variable is not reported                 |
+| `secrets`     | A job calls a reusable workflow with `secrets: inherit` where the base did not                                                                                                                                                                                                                                   |
 
-- `trigger`: `pull_request_target` or `workflow_run` is an event of the head and not of the base. The `on` key may be a scalar, a sequence or a map, in block or flow form. Workflows only.
-- `permissions`: a scope of the workflow or of a job is `write` or `write-all` in the head where the base did not grant it, or a `permissions` key that restricted the base is removed. A key that is narrowed or kept is not reported. A job without its own key takes the workflow's. Workflows only.
-- `uses`: a step or job `uses` is not pinned to a 40-digit hexadecimal commit, and it is new or its ref changed. A local `./` path and a `docker://` image with a `sha256:` digest are pinned. A step that stays as it is, in the same job with the same ref, is not reported. A pinned `uses` that is added or whose commit changes is a finding that is not notable.
-- `injection`: an expression `${{ ... }}` in a `run:` or in the `script:` of `actions/github-script` reads an untrusted context that the same job and script kind did not read in the base. The contexts are `github.head_ref` and, under `github.event.`: `issue.title` and `issue.body`; `pull_request.title`, `.body`, `.head.ref`, `.head.label` and `.head.repo.default_branch`; `comment.body`; `review.body`; `review_comment.body`; `discussion.title` and `.body`; `pages.*.page_name`; `commits.*.message`, `.author.email` and `.author.name`; `head_commit.message`, `.author.email` and `.author.name`; `workflow_run.head_branch`, `.head_commit.message`, `.head_commit.author.email`, `.head_commit.author.name`, `.head_repository.description` and `.pull_requests.*.head.ref`. Names are case-insensitive, `['x']` and `.x` are the same, and an index or `*` is the same wildcard. A path that stops before one of them, such as `github.event`, reads it too. A value that goes through `env:` and is used as a shell variable is not an expression in the script and is not reported. Expressions elsewhere than in a script are not reported.
-- `secrets`: a job that calls a reusable workflow with `secrets: inherit` where the base did not.
+The untrusted contexts are `github.head_ref` and, under `github.event.`: `issue.title` and `issue.body`; `pull_request.title`, `.body`, `.head.ref`, `.head.label` and `.head.repo.default_branch`; `comment.body`; `review.body`; `review_comment.body`; `discussion.title` and `.body`; `pages.*.page_name`; `commits.*.message`, `.author.email` and `.author.name`; `head_commit.message`, `.author.email` and `.author.name`; `workflow_run.head_branch`, `.head_commit.message`, `.head_commit.author.email`, `.head_commit.author.name`, `.head_repository.description` and `.pull_requests.*.head.ref`. Names are case-insensitive, `['x']` and `.x` are the same, and an index or `*` is the same wildcard. A path that stops before one of them, such as `github.event`, reads it too.
 
-Every finding except a pinned `uses` is notable. A file lists its notable findings as facts of the kind `workflow` at the rank of the sensitive files, right after the file, with `workflow`, `action` or `job <id>` in the symbol column, and at most 5 of a file are listed. A file with more adds `, N notable not listed` to its own fact. The text of the file ends with a colon and `no findings`, `1 finding`, `N findings` or `not parsed: <reason>`. `--all` follows its other sections with one block per file, `workflow: <path>`, that lists every finding as `  <line>  <place>  <detail>` and ends with `+N more, see --json` after 500.
+**Facts.** Every finding except a pinned `uses` is notable. The file's fact ends with `: no findings`, `: 1 finding`, `: N findings` (notable ones) or `: not parsed: <reason>`. Each notable finding is one more fact of the kind `workflow` at the rank of sensitive files, right after the file, with `workflow`, `action` or `job <id>` in the symbol column, in line order. At most 5 of a file are listed, and a file with more adds `, N notable not listed` to its own fact. `summary --all` follows its other sections with a block per file, `workflow: <path>`, listing every finding as `  <line>  <place>  <detail>` and ending with `+N more, see --json` after 500.
 
-The reader is a bounded subset of YAML written for this and has no dependency. It reads one document, block and flow collections, plain, single and double quoted scalars with the YAML escapes, `|` and `>` block scalars and comments. A file is `not parsed`, with a reason that names the side and the line, when it has anchors, aliases, tags, merge keys, duplicate keys, tabs in indentation, more than one document, a nesting over 64 levels, a value that does not end, a script that is not a scalar or any other construct it does not read. A file over 1 MiB, one that cannot be read and one past the 50 files of a change are `not parsed` too. Reading is linear in the size of the input.
+**Parsing.** The reader is a bounded YAML subset with no dependency: one document, block and flow collections, plain, single and double quoted scalars with YAML escapes, `|` and `>` block scalars, comments. A file is `not parsed`, with a reason naming the side and line, when it has anchors, aliases, tags, merge keys, duplicate keys, tabs in indentation, more than one document, block nesting over 64 or flow nesting over 32, a value that does not end, a script that is not a scalar, or any other construct it does not read. A file over 1 MiB, unreadable, a symlink or submodule, with more than 2,000 findings, or past the first 50 files of a change is `not parsed` too. Reading is linear in the size of the input.
 
-### Secrets
+### 4.7 Secrets
 
 review reports a credential in an added line when it has a well-known prefix and an exact format. It never prints the credential.
 
-Scope:
+- **Scope:** added lines of every file review reads, including unparsed files, files skipped for their lines (lockfiles, generated, vendored, minified), untracked files and the files of a patch on stdin. Binary files, and an untracked file over 1 MiB, are not read. Removed lines and context are never reported.
+- **Matching:** detectors are anchored on a prefix or a structure and check length and charset exactly. A match must not follow a letter or digit and must not be followed by a letter, digit or another character of its charset, so a value that is too long is a near miss. There is no entropy heuristic, no generic `password=` rule and no JWT detector. An AWS key id ending in `EXAMPLE`, such as `AKIAIOSFODNN7EXAMPLE`, is ignored. Scans are linear in the line length.
 
-- Added lines of every file review reads: parsed and unparsed files, and the files skipped for their lines (lockfiles, generated, vendored and minified files). Untracked files of a working-tree scope and the files of a patch on stdin are covered. Binary files are not, and an untracked file over 1 MiB is not read.
-- Removed lines and unchanged context are never reported. A credential that was removed is not a finding.
-- The detectors are anchored on a prefix or a structure and check length and charset exactly. A match must not follow a letter or digit, and must not be followed by a letter, digit or another character of its charset, so a value that is too long is a near miss. There is no entropy heuristic, no generic `password=` rule and no JWT detector, which is noisy in fixtures.
-- A documented placeholder is ignored: an AWS key id that ends in `EXAMPLE`, such as `AKIAIOSFODNN7EXAMPLE`.
-
-Detectors, one table with a name each. `A` is `[A-Za-z0-9]`.
+`A` is `[A-Za-z0-9]`.
 
 | Name                        | Pattern                                                                                                                                   |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -204,48 +198,35 @@ Detectors, one table with a name each. `A` is `[A-Za-z0-9]`.
 | `digitalocean-token`        | `dop_v1_`, then `[a-f0-9]{64}`                                                                                                            |
 | `private-key`               | `-----BEGIN `, an optional `RSA `, `DSA `, `EC `, `OPENSSH `, `ENCRYPTED ` or `PGP `, then `PRIVATE KEY-----` or `PRIVATE KEY BLOCK-----` |
 
-The private key header is matched anywhere in a line. When it stands alone on an added line, the lines after it in the same hunk are the key body and are masked, up to a line that has `-----END` and `PRIVATE KEY`. A finding is recorded for the header only. When the header is outside the hunk, the body lines are not recognised.
+The private key header is matched anywhere in a line, and its match runs to the end of a `-----END ...-----` on the same line, else to the end of the line. When the header stands alone on a line, the following lines of the same hunk, up to but not including a line with `-----END` and `PRIVATE KEY`, are masked as the key body. Only the header is a finding. A header outside the hunk does not mask the body.
 
-Redaction:
-
-- A finding has the detector name, the path, the line, a fixed prefix of the credential (the characters up to the end of the detector's literal prefix, for `private-key` the header) and the length. It has no value.
-- `review diff` and `review diff --json` replace the matched span of every line they show, added, removed and context, and the hunk headers, with `[redacted <name>]`. Line numbers are unchanged. Text that is derived from the source, such as symbol signatures, import paths, dependency specs and workflow details, is masked the same way.
-- Nothing in the output of any command has the credential: not summary, `summary --all`, diff and not their JSON.
-
-Scans are linear in the size of the line: a first byte table picks the detectors, runs are measured once, and no detector backtracks.
+**Redaction.** A finding has the detector name, the path, the line, a fixed prefix of the credential (the detector's literal prefix, `-----BEGIN ` for `private-key`) and its length (none for `private-key`). It has no value. The matched span of every line `diff` shows, added, removed and context, and of hunk headers, is replaced by `[redacted <name>]` with line numbers unchanged, in text and JSON. Text derived from source (symbol signatures, import paths, dependency names, versions and origins, workflow details) is masked the same way. No command's output, `summary` and `summary --all` included, holds a credential.
 
 ## 5. Commands
 
-| Command                  | Question it answers                    | Output                                                                                             |
-| ------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `review diff [range]`    | "What changed, by symbol?"             | A condensed diff grouped by changed symbol. The main input for an AI reviewer                      |
-| `review summary [range]` | "Where do I start reviewing?"          | A brief: counts, what to look at first, API changes and whether tests changed. The default command |
-| `review comment [range]` | "Put the summary on the pull request." | Renders `summary` as a pull request comment and creates or updates it. GitHub only. Opt-in         |
+| Command                  | Question it answers           | Output                                                                                                    |
+| ------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `review diff [range]`    | "What changed, by symbol?"    | A condensed diff grouped by changed symbol. The main input for an AI reviewer                             |
+| `review summary [range]` | "Where do I start reviewing?" | A brief: counts, what to look at first, API changes, tests. The default command, and for a patch on stdin |
 
-`review` without a command, and a patch piped to `review`, run `summary`. `diff` is the drill-down for the changed lines.
-
-spine adds `--json`, `--no-color` and `-h`. Every command takes `--root`. `summary` also takes `--all`.
+`review` without a command runs `summary`. Both commands take `--root`, the scope flags (section 3) and `--json`. `summary` also takes `--all`.
 
 ### diff
 
-- Groups changes by file, then by changed symbol in source order.
-- A changed line belongs to the innermost symbol that holds it. A symbol holds the comment lines directly above it, a block of lines that start with `//`, `/*`, `*`, `#` followed by a space, or `#` alone, with no blank line between them and the symbol. A decorator that syntax counts in the symbol, as in Python, ends the block above it. A decorator or attribute that syntax leaves out, as in TypeScript or Rust, ends the block too, so a comment above it is outside the symbol. A symbol whose only change is its comment is modified, and shows only those lines. The comment lines do not change the symbol's start line, signature, API facts or complexity. A removed symbol takes its comment lines with it, so its range starts at the comment, and an added symbol shows them.
-- A file line (`path (status)`) starts each file. A symbol header follows at the same column, with its status (`added`, `removed`, `modified`), kind, container, name and signature, and for a modified or added function the cyclomatic value when it changed (section 7). Lines carry only their `+` or `-` prefix and the text, and nothing is indented. A line of structure never starts with `+` or `-`, so a line that does is a changed line.
-- The file line shows what the mode adds to the status. An added executable (`100755`) is `(added, executable)` and an added symlink (`120000`) is `(added, symlink)`. A file whose mode changed is `(modified, mode 100644 -> 100755)`, or `(mode 100644 -> 100755)` when only the mode changed. A change of type, such as a regular file into a symlink, shows both modes the same way when the patch holds it as one file. git writes it as a deleted and an added file with the same path, and review shows those two. A deleted file shows no mode. `summary --all` adds the same text in parentheses after the path of a file in its status list, as `  run.sh (executable)`.
-- A changed line that git marks as the end of its file without a newline is followed by the line `\ No newline at end of file`, as in `git diff`. A change that only adds or removes the final newline shows as the same text on both sides, with the marker on one of them.
-- The changed lines are in runs, each led by a hunk line as in `git diff -U1`: `@@ -<old start>[,<count>] +<new start>[,<count>] @@`. The hunk line is computed from the lines shown, not copied from git, so it is right for a symbol that shows only some of the lines of a git hunk. A count of 1 is left out, and a side with no lines shown has no range. A run is the changed lines that stand together in the patch: lines that a symbol took from different places of a git hunk are different runs, each with its own hunk line. So a reader can count lines, and the line numbers are read from the hunk line and counted down. Removed lines are numbered in the base and added lines in the head.
-- A run in a modified file is shown with one unchanged line above and one below, each with a leading space, as `git diff -U1` writes them. Two runs whose context lines are the same line or next to each other share one hunk, and the shared line is shown once. The context line is shown even when it lies in another symbol than its run. It is never a changed line: it is not in the counts of added and removed lines, it does not decide the symbol of a line or the generated and long-line skip rules, and it does not enter the API, complexity or brief facts. A context line that ends its file without a newline is followed by the `\ No newline at end of file` marker. An added file is one run with no context, and a deleted file shows no lines.
-- A patch from stdin, and a file without symbols, show the hunk lines of the patch, with the function name git gives after `@@` for the first run of a hunk.
-- A removed symbol shows its signature and line range, comment included, not its body, so every removed line is either shown or inside a printed range. The `lines` of a removed symbol in the JSON is the same range.
-- A deleted file shows its path and line count, not its body.
-- An added file shows its lines in one run and no symbols: the lines are all new, and `summary --all` lists its symbols.
-- Files that do not parse show plain hunks.
-- Lines of a modified symbol that are not changed lines or the context of one are not shown.
-- Text spends bytes only on the changed lines, at most two context lines for each run, the hunk lines and one line for each file and symbol. JSON keeps a number on every line.
+- Output is grouped by file, then by changed symbol in source order. A removed symbol is placed where the next surviving symbol of the base stands.
+- A changed line belongs to the innermost symbol that holds it. Changed lines outside every symbol are shown first, as plain hunks.
+- A symbol holds the comment lines directly above it: a block of lines starting with `//`, `/*`, `*` (followed by a space, `/` or nothing), `#` (followed by a space, `#` or nothing) with no blank line between. A decorator or attribute that syntax leaves out of the symbol (TypeScript, Rust) ends the block. One that syntax counts in the symbol (Python) starts it, so a comment above a Python decorator belongs to the symbol. A symbol whose only change is its comment is modified and shows only those lines. The comment does not change the symbol's start line, signature, API facts or complexity. A removed symbol's range starts at its comment, and an added symbol shows it.
+- A file line `path (status)` starts each file, with `old -> new` for a rename. The mode adds to it: `(added, executable)`, `(added, symlink)`, `(modified, mode 100644 -> 100755)` or `(mode 100644 -> 100755)` when only the mode changed. A change of type, such as a regular file into a symlink, shows both modes when the patch holds it as one file. git writes it as a deleted and an added file with the same path, and review shows those two. A deleted file shows no mode.
+- A symbol header follows at the same column: status (`added`, `removed`, `modified`), kind, container, name and signature, then for a removed symbol `lines <start>-<end>`, and for a modified or added function the cyclomatic value when it changed: `cyclomatic B -> A`, or `cyclomatic A` for an added function over 1 (section 7).
+- A removed symbol shows its header and line range, comment included, not its body. A deleted file shows `path (deleted, N lines)`. An added file shows its lines as one run and no symbols (`summary --all` lists its symbols). A file without symbols, a file that does not parse and a patch on stdin show plain hunks.
+- Changed lines are in runs, each led by a hunk line `@@ -<old start>[,<count>] +<new start>[,<count>] @@` computed from the lines shown, with a count of 1 left out and no range for a side with no lines. The first run of a git hunk adds git's function name after `@@`. A run is changed lines that stand together in the patch, so lines a symbol took from different places of one git hunk are different runs. Removed lines are numbered in the base and added lines in the head, and a reader counts down from the hunk line.
+- A run in a modified file has one unchanged line above and below, with a leading space. Runs whose context lines are the same or adjacent share one hunk, and the shared line is shown once. A context line is shown even when it lies in another symbol, and it is never a changed line: it is not in any count, does not decide the symbol of a line or the skip rules, and does not enter API, complexity or brief facts.
+- A line at the end of its file without a newline is followed by `\ No newline at end of file`, as in `git diff`. Adding or removing only the final newline shows the same text on both sides with the marker on one.
+- Lines carry only their `+`, `-` or space prefix and the text, with nothing indented, and a line of structure never starts with `+` or `-`. Lines of a modified symbol that are neither changed nor context are not shown.
 
 ### summary
 
-The brief is short whatever the size of the change. It holds counts, a ranked list of what to look at, and one line per aggregated fact:
+The brief is short whatever the size of the change.
 
 ```text
 review <header>
@@ -263,97 +244,154 @@ complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5
 next: review diff for the changed lines
 ```
 
-- **Counts:** files, and for a range the symbols changed by status. Files deleted as a whole count in one line, `deleted: N files, M lines removed`, and not in the list.
-- **Look at:** the facts a reviewer reads first, ranked by kind, then by path, then by line: secrets, then untracked files, then sensitive files, then exported symbols removed, exported symbols whose signature changed, functions at or over `max` complexity, exported symbols added, functions at or over `warn` complexity, then directories with changed code and no changed test, then the unparsed files with the most changed lines, then the largest functions and files, then the complexity facts of test files. Complexity facts rank among the API facts: those at or over `max` after the signature changes and before the added symbols, the others after the added symbols (section 7). The list shows 10 facts and ends with `+N more, use --all` when there are more. Files deleted as a whole add no facts, except sensitive ones. A sensitive file in a range is not listed again as unparsed.
-- **Directories without a test:** a directory is a package. A package is tested when a changed test file is in it, or below a test directory whose path from that directory ends the package path, as `test/app/x_test.go` covers `internal/app`. A changed test file that is not deleted also covers a directory it imports, from the imports of its head side: a Go import path equal to the directory or ending in `/` and the directory; a relative TypeScript or JavaScript import (`./`, `../`) resolved against the test file's directory, which covers the directory it names and the directory of the file it names, so `../src` and `../src/index` both cover `src`; a Python dotted import `a.b.c`, which covers a directory ending in `a/b/c` or `a/b`, and a relative one, resolved like a TypeScript import. Other languages are covered by path only, and so is a patch on stdin, which has no sources. A file is a test file by its name or directory pattern for the language (`*_test.go`, `*.test.ts`, `test_*.py`, `tests/`, `src/test/` and similar). Only files with a grammar count as code. A directory with an `example` or `examples` segment is not listed.
-- **API changes:** counts of public symbols that were added, removed or changed signature. A symbol is public when syntax reports it exported and none of these hold: the file is Bash; the first segment of its path is `scripts` or `script`; the file is Go and a directory in its path is `internal`; its container names exactly one type-like symbol (class, interface, type, enum or module) of the same file on the same side, and that symbol is not exported. Go methods carry their receiver type as container, with the pointer and type parameters removed. A symbol that becomes or stops being public counts as a change. Two signatures are equal when they match after dropping whitespace that does not separate two word characters and dropping a comma before a closing `)`, `]`, `}` or `>`, so a reflow is not a change. The output shows the signatures as written. The `exported` field of a symbol stays as syntax reports it.
-- **Tests:** whether test files changed alongside other files, with the test files deleted as a whole counted apart, as in `tests: 8 test files changed, 53 deleted, alongside 60 other files`. The `, N deleted` part is left out when no test file is deleted. Only test files with a grammar count as test files: a fixture or log in a test directory is in neither count. In JSON, `testFiles` includes the deleted ones and `deleted` says how many they are. review reports the fact, not whether the tests are enough.
-- **Secrets:** `secrets: none`, or the count and, per detector, how many, as in `secrets: 3 (2 github-token, 1 slack-token)`. The line is always printed. Each finding is one fact to look at, of the kind `secret`, ranked first: a credential that leaked needs action whatever else the change holds. The place is `path:line`, and the text is `<detector> (<prefix>..., <N> chars)`, with `, in a test file` for a path that is a test file. A file lists at most 5 and adds `, N not listed` to its first fact. `--all` lists every finding in a `secrets:` block, as `  path:line  detail`, up to 500 and then `+N more, see --json`. At most 5,000 findings are kept, and the line adds `, N not counted by detector` for the rest, which are masked all the same.
-- **Sensitive:** `sensitive: none`, or the number of sensitive files and, per kind, how many have it, as in `sensitive: 3 files (2 dependency, 1 ci)`. A file with two kinds is in both counts. The line is always printed. Each sensitive file is also one fact to look at, ranked after the untracked files, with a text that gives each kind of the file and then what happened to it: `dependency file, modified`, `ci file, deleted`, `build file, renamed`, `executable, added`, `symlink, added`, `submodule, changed`. A mode change reads `mode 100644 -> 100755`, and with other kinds `build file, mode 100644 -> 100755, modified`. A change of mode alone has no status. For a symlink and a submodule `modified` reads `changed` and `deleted` reads `removed`. Sensitive facts of the same rank are ordered by path, and `--all` lists every one. A sensitive file that is skipped, deleted or past the file limit is listed too. For a manifest read in a range (section 4), the text ends with a colon and the count of its changes, as `dependency file, modified: 2 added, 1 removed, 3 changed, 1 moved`, or `: no dependency changes`, or `: not parsed`, which a lockfile follows with a colon and the reason. A manifest or lockfile that is not supported, and any file of a patch on stdin, has no such part. Its notable changes are each one more fact, of the kind `dependency`, listed right after the sensitive file of their manifest at the same rank, with the dependency in the symbol column: `install script added: node setup.js` for `postinstall`, `dependencies, git source changed: ^1.0.0 -> github:x/a#abc` for `a`, `replace, path source added: ../up` for a module. The text is `<scope>[, <source> source] <change>: <spec>`, or `from -> to` for a change, and `<from scope> -> <scope>` for a move, with specs cut at 60 bytes. At most 5 of a manifest are listed, and a manifest with more adds `, N notable not listed` to its own fact. A 200-package upgrade is one line. `--all` follows its other sections with one block per manifest, `dependencies: <path>`, that lists every change, one per line, as `  <scope>  <name>  <change>`, sorted by scope and name, with `added 1.0`, `removed 1.0`, `1.0 -> 2.0` or `moved 1.0` (`moved 1.0 -> 1.1` when the version changed, with the scope shown as `from -> to`) and, for a source, ` (git source: <origin>)` or, for an integrity change, ` (integrity changed)`. A lockfile has the same block, with `locked` as its scope. A block lists at most 500 changes and ends with `+N more, see --json`.
-- **Complexity:** one line for the functions changed, as in section 7. A patch on stdin has no sources and so no complexity.
-- **`--all`:** lists every fact to look at, then every file by status, every changed symbol, every API change and every changed function with its complexity before and after.
+- **Counts:** `N files, M symbols changed (A added, R removed, X modified)` for a range, `N files, +A -R` for a patch, with `, skipped: <counts>` when files were skipped. Files deleted as a whole add the line `deleted: N files, M lines removed` and no facts, except sensitive ones.
+- **Look at:** the ranked facts below, 10 of them, ending with `+N more, use --all` when there are more, or `look at: nothing flagged`. A sensitive file in a range is not listed again as unparsed.
+- **`api:`** (range only) `api: A added, R removed, S signature changed` or `api: no changes`.
+- **`tests:`** `tests: 3 test files changed alongside 11 other files`, with `, N deleted` after `changed` when test files were deleted as a whole (`tests: 8 test files changed, 53 deleted, alongside 60 other files`), `tests: only test files changed (N test files)` or `tests: no test file changed (N other files)`. Only test files with a grammar count: a fixture in a test directory is in neither count. review reports the fact, not whether the tests are enough.
+- **`sensitive:`** `sensitive: none` or `sensitive: 3 files (2 dependency, 1 ci)`, a file with two kinds counted in both.
+- **`secrets:`** `secrets: none` or `secrets: 3 (2 github-token, 1 slack-token)` in detector table order, with `, N not counted by detector` for findings past the limit below.
+- **`complexity:`** (range only) section 7.
+- **`unparsed:`** (range only, when any) `unparsed: N files, shown as plain hunks in diff`.
+- **Patch on stdin:** the same layout without `api:` and `complexity:`, ending with `note: symbols, API and complexity need a git range` before `next:`.
+- **`--all`:** lists every fact to look at and, after the `next:` line, every file by status (`modified`, `added`, `deleted`, `renamed`, `mode`) as `  path[ (mode note)] +A -R`, the skipped files after the counts line, the secrets, a `symbols: N changed (added X, modified Y, removed Z; <kind> n)` block with every changed symbol, an `api changes: N` block with every API change (with `(was <old signature>)`), every changed function with its complexity (section 7), then the dependency and workflow blocks (sections 4.4 to 4.6).
 
-A patch on stdin has no sources. Its brief has the same layout from what a patch holds: the files and lines changed, the directories without a changed test, the functions named in the hunk headers with the most changed lines, and the files with the most, except a file that already shows through one of those functions. It ends with a line saying that symbols, API and complexity need a git range.
+**Ranking.** Facts are ordered by rank, then in a rank by size (larger first) where one applies, then path, then line.
 
-### comment
+| Rank | `fact`                                | Fact                                                                                                                                                              |
+| ---- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `secret`                              | A credential (below)                                                                                                                                              |
+| 2    | `untracked`                           | An untracked file                                                                                                                                                 |
+| 3    | `sensitive`, `dependency`, `workflow` | A sensitive file, then its notable dependency changes and findings (sections 4.3 to 4.6), by path. Deleted, skipped and past-the-limit sensitive files are listed |
+| 4    | `api-removed`                         | An exported symbol removed                                                                                                                                        |
+| 5    | `api-changed`                         | An exported symbol whose signature changed                                                                                                                        |
+| 6    | `complexity`                          | A function with a mode at or over `max` (section 7)                                                                                                               |
+| 7    | `api-added`                           | An exported symbol added                                                                                                                                          |
+| 8    | `complexity`                          | Any other complexity fact, by the highest value after the change                                                                                                  |
+| 9    | `untested`                            | A directory with changed code and no changed test                                                                                                                 |
+| 10   | `unparsed`                            | A range only: an unparsed file with changed lines, most first                                                                                                     |
+| 11   | `large-function`                      | A patch only: the 5 functions named in hunk headers with the most changed lines                                                                                   |
+| 12   | `large-file`                          | A patch only: the 5 files with the most changed lines, except one already shown through a function                                                                |
+| 13   | `complexity`                          | The complexity facts of test files, at any level                                                                                                                  |
 
-- Renders the `summary` output as a pull request comment and posts it (section 8).
-- Takes the same range as `summary`.
-- Never runs as part of another command.
+A patch has no `untracked`, `api-*`, `complexity` or `unparsed` facts. Files deleted as a whole add no facts, except sensitive ones.
+
+**Secret facts.** Each finding is one fact at `path:line` with the text `<detector> (<prefix>..., <N> chars)`, without the length for `private-key`, and `, in a test file` for a test file path. A file lists at most 5 and adds `, N not listed` to its first fact. `--all` lists every finding in a `secrets:` block as `  path:line  detail`, up to 500, then `+N more, see --json`. At most 5,000 findings are kept. The rest are masked all the same and counted in `secretsNotListed`.
+
+**Directories without a test.** A directory is a package. Only files with a grammar count as code, and directories with an `example` or `examples` segment are not listed. A directory is tested when:
+
+- a changed test file that is not deleted is in it; or
+- a changed test file that is not deleted lies below a test directory (`src/test`, `test`, `tests`, `__tests__`, `spec`, `specs`) whose parent is the repository root or a leading part of the directory's path and whose remaining path ends the directory's path, as `test/app/x_test.go` covers `internal/app`; or
+- a changed test file that is not deleted imports it, read from the head side: a Go import path equal to the directory or ending in `/` and the directory; a relative TypeScript or JavaScript import (`./`, `../`) resolved against the test file's directory, covering the directory it names and the directory of the file it names (`../src` and `../src/index` both cover `src`); a Python dotted import `a.b.c`, covering a directory ending in `a/b/c` or `a/b`, or a relative one, resolved like a TypeScript import. Other languages are covered by path only, and so is a patch on stdin.
+
+A file is a test file by base name (`*_test.go`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.*`, `*_test`, `test_*`, `*Test.*`, `*Test`, `*Tests.*`, `*Tests`) or by a directory segment `test`, `tests`, `__tests__`, `spec`, `specs` or the pair `src/test`.
+
+**API changes.** Counts of public symbols added, removed or changed in signature. The counts include the symbols of files deleted as a whole, which give no facts to look at. A symbol is public when syntax reports it exported and none of these hold: the file is Bash or a test file; the first path segment is `scripts` or `script`; the file is Go and a directory in its path is `internal`; its container names exactly one type-like symbol (class, interface, type, enum, module) in the same file and side, and that symbol is not exported. Go methods carry their receiver type as container, without pointer and type parameters. A symbol that becomes or stops being public counts as a change. Two signatures are equal when they match after dropping whitespace that does not separate two word characters and a comma before a closing `)`, `]`, `}` or `>`, so a reflow is not a change. The output shows signatures as written, and the `exported` field stays as syntax reports it. The fact text is `exported, removed`, `exported, added` or `exported signature changed`.
 
 ## 6. Output
 
-Compact markdown by default. It is written for both people and AI agents: refs first, no decoration, no color when stdout is not a terminal.
-
-Every output starts with a header line:
+Compact text by default, for people and AI agents: refs first, no decoration, no color when stdout is not a terminal. Every output starts with a header:
 
 ```text
 review 4f2a9c1..working tree (base 4f2a9c1, head 9be03d7 + uncommitted)
 ```
 
-The other scopes read `review HEAD..working tree (uncommitted, base 4f2a9c1)`, `review HEAD..index (staged, base 4f2a9c1)` and `review index..working tree (unstaged)`. Without commits, `base 4f2a9c1` reads `no commits yet`.
+The other headers are `review HEAD..working tree (uncommitted, base 4f2a9c1)`, `review HEAD..index (staged, base 4f2a9c1)`, `review index..working tree (unstaged)`, `review <base>..<head>` for commits and `review patch from stdin`. SHAs are 7 characters, and without commits `base 4f2a9c1` reads `no commits yet`.
 
-The header is followed by the sections of the command. `diff` has the skipped-file counts before them, and `summary` has them on its counts line. `diff` and `summary --all` list each skipped file right after the counts, one per line as `  path  reason, +A -R`, with the path escaped. A file without read lines shows only its reason. The default `summary` keeps the counts only. A change with nothing to report prints the header and `no changes`.
+After the header, `diff` prints `skipped: <counts>` (or `skipped: none`) followed by the skipped files, and `summary --all` lists them after its counts line, one per line as `  path  reason, +A -R`. A file without read lines shows only its reason. The default `summary` has the counts only. A change with no files and nothing skipped prints the header and `no changes`. With only skipped files, `diff` prints `no reviewable files` and `summary` does too unless sensitive files or credentials exist, which it still reports.
 
-`--json` writes one JSON document per call.
+### JSON
 
-| Field          | Type   | Content                                                                                                  |
-| -------------- | ------ | -------------------------------------------------------------------------------------------------------- |
-| `schema`       | string | `review/1`                                                                                               |
-| `command`      | string | `diff`, `summary` or `comment`                                                                           |
-| `range`        | object | `scope`, `base` and `head`, and `workingTree` (below)                                                    |
-| `skipped`      | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`, `large`                    |
-| `skippedFiles` | array  | One entry per skipped file: `path`, `reason`, `added` and `removed`. Both counts are 0 for a binary file |
-| `results`      | object | Command-specific, below                                                                                  |
+`--json` writes one document per call, which validates against `schema/review-1.schema.json`. Optional fields are absent, not null or empty, unless stated.
 
-- `range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the three local scopes `head` is `HEAD`, the commit the index and the working tree sit on, and `base` is `HEAD` too, except for `unstaged` whose base side is the index and `base` is empty. Both are empty in a repository without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and for `staged`, whose head side is the index.
-- `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `oldMode` and `newMode`, `symbols` and `hunks`. `oldMode` and `newMode` are file modes such as `100644`, and each is absent when the patch does not tell it (an added file has no `oldMode`). A line, in `hunks` and in a symbol's `changes`, has `kind`, `line` and `text`, and `noNewline` set to true when it ends its file without a newline, absent otherwise. A context line has `kind` `context` and `context` set to true, absent on a changed line, and its `line` is its number in the head. The context lines of a run are in the same array, before and after its changed lines, and a line shared by two runs appears once. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
-- `summary`: the full fact document: `files` (with `path`, `oldPath`, `status`, `oldMode`, `newMode`, `added` and `removed`), `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), `secrets` (each with `path`, `line`, `detector`, `prefix`, `length` and `test`, and no value, with `secretsNotListed` for findings past the limit), `lookAt`, the ranked facts of the brief, all of them, not the first 10, and `sensitive`, one entry per sensitive file with `path`, `oldPath` for a rename, `status` and `kinds`, in path order. A manifest or lockfile that was read has `dependencies`, an array of `{name, change, from, to, scope, source, origin, integrityChanged}` (all changes, sorted by scope and name, empty when none; `from`, `to`, `source`, `origin` and `integrityChanged` are absent when empty or false), and one that was not parsed has `dependenciesNotParsed: true` and, for a lockfile, `notParsedReason`. A lockfile has `lockfile: true`, and `lockfileOnly: true` when no manifest changed with it. All are absent for a patch and for a file that is not supported. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. A workflow or composite action file that was read has `workflow`, an array of `{rule, job, step, detail, line, notable}` (empty when none; `job`, `step` and `line` are absent when empty), and one that was not parsed has `workflowNotParsed: true` and `notParsedReason`. A notable finding is a `lookAt` entry with `fact` `workflow`. A sensitive file is a `lookAt` entry with `fact` `sensitive`. `unavailable` names the facts the call cannot give.
-- `comment`: `action` (`created`, `updated`, `unchanged`, `skipped`), `url` when known and `reason` when skipped.
+| Field          | Type   | Content                                                                                   |
+| -------------- | ------ | ----------------------------------------------------------------------------------------- |
+| `schema`       | string | `review/1`                                                                                |
+| `command`      | string | `diff` or `summary`                                                                       |
+| `range`        | object | `scope`, `base`, `head` and `workingTree`, or `source: "stdin"` for a patch               |
+| `skipped`      | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`, `large`     |
+| `skippedFiles` | array  | One entry per skipped file: `path`, `reason`, `added` and `removed` (0 for a binary file) |
+| `results`      | object | Per command, below                                                                        |
 
-On exit 2, stdout holds `{ "schema", "error": { "code", "message" } }`. The message also goes to stderr as one line. Without `--json`, errors go to stderr only.
+`range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the local scopes `head` is `HEAD`, the commit the index and working tree sit on, and `base` is `HEAD` too, except for `unstaged`, whose base is the index and `base` is empty. Both are empty without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and `staged`.
+
+**`diff` results:** `files`, each with:
+
+| Field                | Content                                                                                                                                                                                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`, `oldPath`    | The new path, and the old one for a rename                                                                                                                                                                                               |
+| `status`             | `added`, `deleted`, `modified`, `renamed` or `mode`                                                                                                                                                                                      |
+| `oldMode`, `newMode` | File modes such as `100644`, each absent when the patch does not tell it (an added file has no `oldMode`)                                                                                                                                |
+| `removed`            | The line count of a deleted file, whose body is not shown                                                                                                                                                                                |
+| `parsed`             | Whether changes are grouped by symbol. `hunks` then holds the changed lines outside every symbol                                                                                                                                         |
+| `symbols`            | Each with `status` (`added`, `removed`, `modified`), `kind`, `name`, `container`, `signature`, `exported`, `lines` (`start`, `end`, in the head, or the base for a removed symbol) and `changes`, its lines (empty for a removed symbol) |
+| `hunks`              | Each with `oldStart`, `newStart`, `context` (git's function name) and `lines`                                                                                                                                                            |
+
+A line has `kind` (`added`, `removed` or `context`), `line`, `text`, `noNewline` (true when it ends its file without a newline) and, on a context line, `context: true`. `line` is the number in the base for a removed line and in the head otherwise. The context lines of a run are in the same array around its changed lines, and a line shared by two runs appears once.
+
+**`summary` results:**
+
+| Field              | Content                                                                                                                                                                                                                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files`            | Each with `path`, `oldPath`, `status`, `oldMode`, `newMode`, `added` and `removed`                                                                                                                                                                                                                                          |
+| `totals`           | `files`, `added`, `removed`                                                                                                                                                                                                                                                                                                 |
+| `tests`            | `testFiles` (deleted included), `otherFiles`, `alongside` (boolean) and `deleted` (optional)                                                                                                                                                                                                                                |
+| `lookAt`           | The ranked facts, all of them: `fact` (`secret`, `untracked`, `sensitive`, `dependency`, `workflow`, `api-removed`, `api-changed`, `api-added`, `complexity`, `untested`, `unparsed`, `large-function`, `large-file`), `path` (a file, or a directory ending in `/`), `detail`, and `line` and `symbol` when it has a place |
+| `secrets`          | Each with `path`, `line`, `detector`, `prefix`, `length` (absent for `private-key`) and `test` (true for a test file path), in path and line order, never a value                                                                                                                                                           |
+| `secretsNotListed` | Credentials past the limit that are masked and not listed                                                                                                                                                                                                                                                                   |
+| `sensitive`        | One entry per sensitive file, in path order: `path`, `oldPath`, `status` (as for files, plus `binary`), `kinds` (in the order of the kinds table) and the fields below                                                                                                                                                      |
+| `symbols`          | A range only: `added`, `removed`, `modified`, `kinds` (count per kind), `unparsed` (files shown as plain hunks) and `changed`, each with `path`, `status`, `kind`, `name`, `container`, `signature`, `exported` and `line`                                                                                                  |
+| `api`              | A range only: each with `path`, `status` (`added`, `removed`, `changed`), `kind`, `name`, `container`, `signature`, `oldSignature` (for `changed`) and `line`                                                                                                                                                               |
+| `complexity`       | A range only: `thresholds` and `functions` (section 7)                                                                                                                                                                                                                                                                      |
+| `unavailable`      | The facts the call cannot give: `symbols`, `complexity`, `api` for a patch, empty for a range                                                                                                                                                                                                                               |
+
+Fields of a `sensitive` entry that was read:
+
+- `dependencies`: an array of `{name, change, scope, from, to, fromScope, source, origin, integrityChanged}` (section 4.4), sorted by scope, name and change, empty when nothing changed. `from`, `to`, `fromScope`, `source`, `origin` and `integrityChanged` are absent when empty or false. `origin` and `integrityChanged` are for lockfiles. `source` is one of `git`, `url`, `path`, `alias`, `alt-registry`, `workspace`.
+- `dependenciesNotParsed: true`, for a manifest or lockfile that was supported and not parsed, with `notParsedReason` for a lockfile.
+- `lockfile: true` for a lockfile of a range, and `lockfileOnly: true` when no manifest changed with it.
+- `workflow`: an array of `{rule, job, step, detail, line, notable}` (section 4.6), in line order, empty when none. `rule` is `trigger`, `permissions`, `uses`, `injection` or `secrets`. `job` is absent for the workflow itself and for the steps of an action file, `step` is the step id or name, else `#` and its number, and `line` is the line in the head and absent for permissions removed from the workflow.
+- `workflowNotParsed: true` with `notParsedReason` (`over 1 MiB`, `unreadable`, `symlink or submodule`, `after the first 50 workflows`, `over 2000 findings`, or `base` or `head` with the line and reason).
+
+All of these are absent for a patch and for a file that is not supported.
+
+**Errors.** On exit 2 the message goes to stderr as `error: <message>`, and with `--json` stdout holds `{ "schema", "error": { "code", "message" } }`. `code` is `usage` (bad flags, a range that is not a range, scope flag misuse), `input` (a patch on stdin that cannot be read or is invalid), `repo` (not a repository), `range` (a ref that is not a commit, no default branch, no merge base), `git` (git failed) or `internal`.
 
 ## 7. Complexity
 
-Complexity is computed in review, from the node list that syntax gives for a file (`Nodes`). It is measured for the functions and methods in the changed symbols, and for them only.
+Complexity is measured for the functions among the changed symbols, and for them only, from the syntax tree of each side.
 
 ### Roles and modes
 
-A per-language role table maps node kinds to roles: `branch`, `loop`, `case`, `default`, `catch`, `ternary`, `logical`, `else` and `function`. The languages with a table are Go, TypeScript, JavaScript, Python, Rust, Java, C# and Bash. A mode is a function over those roles.
+A per-language table maps node kinds to roles. Languages with a table: Go, TypeScript, JavaScript, Python, Rust, Java, C# and Bash.
 
-- A `branch` is an `if`, and an `elif` or `else if` too. A `loop` is any `for`, `foreach`, `while`, `do`, `until` or `loop`, and a comprehension clause in Python. A `case` is one arm of a `switch`, `match`, `select` or `case`. A `default` arm is the one that matches anything: `default`, a wildcard `_` arm without a guard, or `*` in Bash. A `logical` is `&&`, `||` or `??` (`and` and `or` in Python) between two operands. A `ternary` is the conditional expression. An `else` is the part after `else`: it adds nothing, but it tells an `else if` from an `if`.
-- Role tables follow the node kinds of the grammar. A test checks that every kind in every table occurs in the fixtures, so a grammar update that renames a kind fails the tests.
+- `branch`: an `if`, an `elif` or `else if`, and in Python the `if` clause of a comprehension. `loop`: `for`, `foreach`, `while`, `do`, `until` or `loop`, and in Python a comprehension `for` clause. `case`: one arm of a `switch`, `match`, `select` or `case`. The default arm (`default`, a `_` arm without a guard, `*` in Bash) is not counted. `catch`: a catch or except clause. `logical`: `&&` or `||` (all languages but Python), `??` (also in TypeScript, JavaScript, C#), `and` or `or` in Python, between two operands. `ternary`: the conditional expression, which Go and Rust do not have.
 
 | Mode         | Definition                                                                                                                                     |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cyclomatic` | McCabe: 1, plus one for each branch, loop, non-default case, catch, ternary and logical operator                                               |
 | `nesting`    | The most branches, loops and catches that enclose one another in the function, the innermost included. A function with no branch has nesting 0 |
 
-- Both modes are always reported.
-- A chained branch (`elif`, `else if`) has the level of the `if` that opens the chain, so a long chain does not deepen. A ternary, a case arm and a logical operator add to `cyclomatic` and do not nest. A closure does not add a level of its own.
-- Each mode has a threshold with a `warn` and a `max` level: `cyclomatic` warns at 10 with a max of 20, `nesting` warns at 4 with a max of 6. A value is at a level when it is equal to or over the threshold.
+- Both modes are always reported. A chained branch (`elif`, `else if`) has the level of the `if` that opens the chain, so a long chain does not deepen. A ternary, a case arm and a logical operator add to `cyclomatic` and do not nest.
+- Thresholds: `cyclomatic` warns at 10 with a max of 20, `nesting` warns at 4 with a max of 6. A value is at a level when equal to or over the threshold.
 
 ### Attribution
 
-- A symbol has lines and no byte range, so its function is the outermost function node that lies within the symbol's lines. Lines are the only fact the symbol gives, and the outermost node stays exact when other code shares the line or a decorator comes first.
-- A decision node counts toward the innermost function symbol that holds it, by byte range.
-- Anonymous functions, closures and lambdas are not symbols and count toward the enclosing function, nesting included. A named function inside a function, and a C# local function, is a symbol of its own: its nodes count toward it and not toward the function around it.
-- Functions are matched across the two sides exactly as symbols are (section 5): by kind, container and name, in order of appearance for overloads. An unmatched function is added or removed.
-- Each side is parsed once more for its nodes, as `Extract` gives symbols and not nodes. That is done only for a side that holds a changed function and only when its language has a table, so a change to non-code files costs nothing, and a change that only adds or removes functions costs one parse of one side.
+- A symbol has lines and no byte range, so its function is the outermost function node within the symbol's lines. This stays exact when other code shares a line or a decorator comes first.
+- A decision node counts toward the innermost function symbol that holds it. Anonymous functions, closures and lambdas are not symbols and count toward the enclosing function, nesting included. A named function inside a function, and a C# local function, is a symbol of its own.
+- Functions are matched across the two sides as symbols are (section 5): by kind, container and name, in order of appearance for overloads. An unmatched function is added or removed.
 
 ### Unmeasured
 
-A function is `unmeasured` when its language has no role table, when no function node was found for the symbol, when a syntax error lies inside it or when the tree could not be read. review never reports 0 and never guesses. A function with an unmeasured side has no value on either side.
+A function is `unmeasured` when its language has no table, no function node was found for the symbol, a syntax error lies inside it, or the tree could not be read. review never reports 0 and never guesses. A function with an unmeasured side has no value on either side.
 
 ### Reporting
 
-- The brief has one aggregate line: `complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5`. It counts the measured functions among the changed symbols. The increase is the cyclomatic complexity of added functions plus the rise of modified ones, the decrease the loss of modified and removed ones, and the max nesting is the deepest function after the change. Unmeasured functions are added to the line (`, 2 unmeasured`), and without any it reads `complexity: no functions changed`.
-- Look at holds one fact per changed function, in the cyclomatic or the nesting mode, when after the change it stands at or over `warn` and either crossed a level or grew in that mode (after greater than before). An added function at or over `warn` counts as grown. An unmeasured function gives no fact. A function that fell below a level is shown too, as an improvement, and a drop that stays within a level gives none. A function that qualifies in both modes is one fact with a clause for each. The `fact` name is `complexity`. Each clause reads `<mode> B -> A, <how> <level> (<threshold>)`, where `<how>` is `crossed` when a level was reached, `over` when the function already stood at that level and grew, `below` for a fall (the level it fell under), and an added function reads `<mode> A, added, at or over <level> (<threshold>)`.
-- Ranking of complexity facts: a function with a mode at or over `max` ranks after the API facts for removed and changed symbols and before added symbols. Any other complexity fact ranks after the added symbols and before the directories without a test. A complexity fact of a test file, at any level, ranks after every other fact, large files included; it stays in `--all` and in `lookAt`. Within a rank the function with the higher value after the change comes first (the highest value among the modes at the highest level), then by path, then by line.
-- `--all` lists every changed function with its values before and after in both modes, `unmeasured` when it has none, and the thresholds.
-- `diff` adds `cyclomatic B -> A` to the header of a modified function when the value changed, and `cyclomatic A` to that of an added function when it is over 1.
-- JSON `summary` has `complexity` with the `thresholds` and `functions`: for each changed function, `path`, `status`, `kind`, `name`, `container`, `line`, `unmeasured`, and `cyclomatic` and `nesting` with `before` and `after`. A side without the function has no value for it, and an unmeasured function has neither mode.
-- Absolute values on unchanged functions are never reported.
+- **Brief line:** `complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5`. It counts the measured functions among the changed symbols. The increase is the cyclomatic complexity of added functions plus the rise of modified ones, the decrease the loss of modified and removed ones, and max nesting is the deepest function after the change. Unmeasured functions add `, 2 unmeasured`. With none changed it reads `complexity: no functions changed`.
+- **Facts:** one fact per changed function, kind `complexity`, when after the change it stands at or over `warn` in a mode and either crossed a level or grew in that mode (an added function counts as grown). A function that fell below a level is shown too, as an improvement. A drop within a level, and an unmeasured function, give no fact. A function that qualifies in both modes is one fact with a clause for each, joined by `; `. A clause reads `<mode> B -> A, crossed <level> (<threshold>)` when a level was reached, `<mode> B -> A, over <level> (<threshold>)` when it already stood at that level and grew, `<mode> B -> A, below <level> (<threshold>)` for a fall (the level it fell under), and `<mode> A, added, at or over <level> (<threshold>)` for an added function.
+- **Ranking:** in section 5. Within a rank the function with the higher value after the change comes first (the highest value among the modes at the highest level). Absolute values of unchanged functions are never reported.
+- **`diff`:** the function header shows `cyclomatic B -> A` or `cyclomatic A` (section 5).
+- **`--all`:** a block `complexity: N functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)` and, per changed function, `  <status> <kind> <path>:<line> <name>  cyclomatic B -> A, nesting B -> A` with `(added)`, `(removed)` or `unmeasured`.
+- **JSON:** `complexity` has `thresholds` (`cyclomatic` and `nesting`, each with `warn` and `max`) and `functions`, each with `path`, `status`, `kind`, `name`, `container`, `line`, `unmeasured`, and `cyclomatic` and `nesting` as `{before, after}`. A side without the function has no value, and an unmeasured function has neither mode.
 
 ```text
 look at:
@@ -362,81 +400,57 @@ look at:
   internal/auth/hash.go     function digest          cyclomatic 12, added, at or over warn (10)
   internal/auth/scan.go     function definitions     cyclomatic 21 -> 30, over max (20)
   internal/auth/query.go    method Query.next        cyclomatic 17 -> 19, over warn (10)
-complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5
 ```
 
-## 8. Pull request comment
+## 8. Pull request comment (planned)
 
-spine generates the root `action.yml`, which installs the tool. The comment step is a separate composite action in a subdirectory of the repository. It installs review through the root action and runs `review comment`.
+Not implemented. There is no `comment` command and no comment action. The intended design:
 
-```yaml
-on: pull_request
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  review:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<ref>
-        with:
-          fetch-depth: 0
-      - uses: scoutbin/review/comment@<ref>
-```
-
-Behaviour:
-
-- One comment per pull request. It is found by a hidden marker in its body and updated in place.
-- If the rendered body equals the existing body, the comment is not touched.
-- If there is nothing to report and no comment exists, none is created. If one exists, it is updated to say so.
-- The body is capped below GitHub's comment size limit. When cut, it ends with a line that says how much was left out.
-- The body is also written to the job summary.
-- The token is passed through the environment, never as an argument.
-- review calls the GitHub API directly. It does not depend on the `gh` CLI.
-- A read-only token, as on pull requests from forks, makes review print a notice and exit 0.
-
-Security guidance for the docs:
-
-- Use the `pull_request` event with `permissions: pull-requests: write`.
-- Do not use `pull_request_target` with a checkout of the pull request head. That runs untrusted code with a write token.
+- `review comment [range]` renders the `summary` output as a pull request comment and posts it. GitHub only, opt-in, never run as part of another command.
+- It runs from a composite action in a subdirectory of the repository, after the root install action, on `pull_request` with `contents: read` and `pull-requests: write`. `pull_request_target` with a checkout of the pull request head must not be used, as it runs untrusted code with a write token.
+- One comment per pull request, found by a hidden marker and updated in place. An unchanged body is not touched. With nothing to report, no comment is created and an existing one is updated to say so.
+- The body is capped below GitHub's comment size limit and ends with a line saying how much was left out when cut. It is also written to the job summary.
+- The token comes from the environment, never an argument. review calls the GitHub API directly, not through `gh`. A read-only token, as on pull requests from forks, prints a notice and exits 0.
 
 ## 9. Determinism
 
-The same range on the same repository gives byte-identical output on every OS.
-
-- Stable sort everywhere: paths in byte order, symbols in source order.
-- No timestamps and no durations.
-- Paths are relative to the repository and use `/`.
-- No machine-specific data: no absolute paths, user names, host names or locale-dependent formatting.
-- Output does not depend on git configuration or user diff drivers (section 4).
+The same range on the same repository gives byte-identical output on every OS: paths in byte order and relative to the repository with `/`, symbols in source order, no timestamps, durations, absolute paths, user or host names, and no locale-dependent formatting. Output does not depend on git configuration or diff drivers (section 10).
 
 ## 10. Security and privacy
 
-- **No shell.** git runs with a fixed argument list. Ref input is resolved to SHAs and passed after `--end-of-options`. A ref that starts with `-` cannot become an option.
-- **No network** except `review comment`, which calls the GitHub API.
-- **Isolated parsing.** Grammars parse untrusted source inside WebAssembly with memory and time limits, as in syntax. A file that crashes or hangs a grammar falls back to plain hunks and is counted.
-- **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output, and so is every character of the Unicode category Cf (format characters): zero-width spaces and joiners, LRM and RLM, the bidirectional controls, the byte order mark, word joiners and the tag characters. They can make a path, a package name or code read as something else. The escape is `\xNN` below U+0080, `\uNNNN` up to U+FFFF and `\UNNNNNNNN` above it. Paths, symbol names and signatures, changed lines, hunk headers, dependency names, versions and scripts, and error messages all go through it. JSON keeps the characters as they are.
-- **Bounded.** A secret scan keeps at most 5,000 findings. Manifests are read up to 1 MiB, 2,000 entries a side and 50 manifests a change, and workflows up to 1 MiB, 2,000 findings and 50 files a change. Files over 1 MiB, files whose changed lines are all over 4 KiB and diffs beyond 5,000 changed files are skipped and counted. Sensitive file facts cover every file.
-- **Read-only.** review never writes to the repository or changes git state. `review comment` writes only the pull request comment and the job summary.
-- **Token handling.** The GitHub token is read from the environment, never accepted as a flag and never printed.
+- **No shell.** git runs with a fixed argument list. Refs are resolved to SHAs and passed after `--end-of-options`, so a ref starting with `-` is never an option. Environment variables and settings that redirect git or change its output (external diff, pager, config, index and object locations) are removed or pinned, git takes no optional locks and never fetches objects.
+- **No network** (nothing in review uses it today).
+- **Isolated parsing.** Grammars parse untrusted source inside WebAssembly with memory and time limits. A file that crashes or hangs a grammar falls back to plain hunks. Compiled grammars are cached in a per-user directory that must be private to the user. Otherwise the cache is ignored with a warning on stderr.
+- **Safe terminal output.** In text output, control characters, C1 controls, U+2028 and U+2029, every Unicode format character (category Cf: zero-width spaces and joiners, LRM and RLM, bidirectional controls, byte order mark, word joiners, tag characters) and bytes that are not UTF-8 are escaped, as `\r`, `\n`, `\xNN` (below U+0080 and for invalid bytes), `\uNNNN` (up to U+FFFF) or `\UNNNNNNNN`. Tab is kept. This covers paths, symbol names and signatures, changed lines, hunk headers, dependency names, versions and scripts, workflow details and error messages. JSON keeps the characters as they are.
+- **Bounded.**
+
+| Input                      | Limit                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| Patch on stdin, git output | 64 MiB                                                                                    |
+| Files read                 | 5,000 per change, 1 MiB each, no changed line over 4 KiB (otherwise skipped, section 4.2) |
+| Secret findings            | 5,000 (the rest are masked and counted)                                                   |
+| Manifests                  | 1 MiB, 2,000 entries a side, 50 per change                                                |
+| Lockfiles                  | 32 MiB (TOML 8 MiB), 50,000 packages a side, 10 per change                                |
+| Workflows and action files | 1 MiB, 2,000 findings, 50 per change                                                      |
+
+Sensitive file facts cover every file.
+
+- **Read-only.** review never writes to the repository or changes git state.
 
 Non-guarantees:
 
-- Repository content is untrusted data. review shows it faithfully, so text written to steer an agent reaches the agent. JSON output keeps file content in dedicated fields.
-- review reports only the credentials of the detectors in section 4, not passwords, high-entropy strings or tokens without a known format. A clean `secrets:` line is not proof that no secret was added. Sensitive file facts come from paths and modes, not from content.
+- Repository content is untrusted data. review shows it faithfully, so text written to steer an agent reaches the agent. JSON keeps file content in dedicated fields.
+- review reports only the credentials of the detectors in section 4.7, not passwords, high-entropy strings or tokens without a known format. A clean `secrets:` line is not proof that no secret was added. Sensitive file facts come from paths and modes, not content.
 
 ## 11. Exit codes and compatibility
 
-| Code | Meaning                                                           |
-| ---- | ----------------------------------------------------------------- |
-| 0    | Success, the range has changes                                    |
-| 1    | Success, the range has no files. Only skipped files still exits 0 |
-| 2    | Usage error, or a git or GitHub API failure                       |
+| Code | Meaning                                                                                                                |
+| ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, the range has changes. A range with only skipped files exits 0                                                |
+| 1    | Success, the range has no files and nothing skipped                                                                    |
+| 2    | Usage error, an unreadable patch, a git failure (an unresolvable range, an unreadable repository) or an internal error |
 
-- Complexity and thresholds never change the exit code. There is no gating.
-- `review comment` exits 0 when it skips posting, such as on a read-only token.
-- A file that fails to parse is not an error. It falls back to plain hunks (section 4).
-- Failures of git itself, an unresolvable range and an unreadable repository are errors.
+Complexity and thresholds never change the exit code. There is no gating. A file that fails to parse is not an error (section 4.1).
 
 Compatibility:
 
@@ -446,70 +460,33 @@ Compatibility:
 
 ## 12. Non-goals
 
-- No LLM, no scores and no verdicts.
-- No type resolution and no call graphs.
-- No linting or formatting rules.
-- No history beyond the range: no blame, churn or authorship.
-- No repository-wide reports of unchanged code.
-- No gating.
-- No hosts other than GitHub for `comment`.
-- No cgo.
+No LLM, scores or verdicts. No type resolution or call graphs. No linting or formatting rules. No history beyond the range: no blame, churn or authorship. No repository-wide reports of unchanged code. No gating. No cgo.
 
 ## 13. Later
 
 Not commitments:
 
 - More complexity modes, such as `cognitive` (SonarSource rules) and `length`, selected with a flag.
-- What changed inside the other manifests (`pom.xml`, Gradle, `*.csproj`, `Gemfile`, `composer.json`, `Pipfile`), inside the other lockfiles (`bun.lock`, `pdm.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`), and workflow files.
+- What changed inside the other manifests (`pom.xml`, Gradle, `*.csproj`, `Gemfile`, `composer.json`, `Pipfile`) and the other lockfiles (`bun.lock`, `pdm.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`).
 - Configurable thresholds.
 - Checks for team principles that linters cannot express.
 - Combining with explore to list the callers of changed symbols.
+- The pull request comment (section 8), with GitHub as the only host.
 
 ## 14. Acceptance criteria
 
-Range:
+Each is checked against fixtures, and the output is identical on Linux, macOS and Windows.
 
-- With no argument, the base is the merge base of `HEAD` and the default branch and the head is the working tree. Uncommitted and untracked changes appear in the output, and the header says so.
-- `A..B` and `A...B` ignore the working tree. `A...B` uses the merge base of `A` and `B`.
-- Every output states the base and head SHAs.
-- A ref that starts with `-` is not treated as an option.
-
-Git and parsing:
-
-- A user diff driver, `diff.external`, `textconv` and diff settings in git config do not change the output.
-- Renamed files keep their symbols.
-- Lockfiles, generated files, vendored paths, binary files and minified files appear only in the skipped counts, the skipped file list and, when sensitive, the sensitive file facts. Their lines are never shown.
-- Secrets: each detector reports its fixture credential and not its near misses (wrong length, wrong charset, the AWS documentation key), in parsed, unparsed and skipped files, in an untracked file and in a patch on stdin. A removed credential is not reported. The credential is absent from every output, text and JSON.
-- Sensitive files of every kind in section 4 give one fact each, from a git range and from the same patch on stdin, whatever their skip reason, including a deleted workflow, a renamed file whose old path was sensitive, a file past the file limit, and a manifest under `vendor/`.
-- A file with a syntax error yields the symbols outside the broken region. A file without a grammar falls back to plain hunks.
-- The dependency changes of `go.mod`, `package.json`, `Cargo.toml`, `pyproject.toml` and requirements files match a fixture change per ecosystem: added, removed, changed and moved entries, indirect requires, replaces, non-registry sources, install scripts and an invalid file that is `not parsed`. A 200-package upgrade is one line of the brief. A patch on stdin gives the path fact only.
-
-Determinism:
-
-- Running each command twice on the same range gives byte-identical output.
-- The output of a fixture repository is identical on Linux, macOS and Windows.
-
-Complexity:
-
-- Each mode matches hand-computed values on a fixture function per language, including closures, `else if` chains and logical operators. Every node kind of every role table occurs in the fixtures.
-- A language without a role table reports `unmeasured`, never 0.
-- Unchanged functions never appear. A function that crosses a threshold in either direction appears. `--all` lists every changed function.
-
-Commands:
-
-- `summary` reports added, removed and signature-changed exported symbols and whether tests changed, each checked against a fixture change.
-- `diff` groups hunks by symbol and shows plain hunks where a file has no symbols.
-- `--json` output validates against the published schema for every command, including the error document.
-
-Comment:
-
-- A first run creates one comment. A second run on an unchanged change does not call the update endpoint. A changed body updates the same comment.
-- No comment is created when there is nothing to report.
-- A body over the size cap is cut below the limit with a note.
-- A read-only token prints a notice and exits 0.
-- The token never appears in arguments, output or logs.
+- **Range:** no argument compares the merge base with the working tree, untracked files included, and the header says so. `A..B` and `A...B` ignore the working tree. Every output states its sides, with SHAs for commits. A ref starting with `-` is not an option.
+- **Git:** user diff drivers, `diff.external`, `textconv` and diff settings in git config do not change the output. Renamed files keep their symbols. Skipped files appear only in the counts, the skipped list and, when sensitive, the sensitive file facts.
+- **Parsing:** a file with a syntax error yields the symbols outside the broken region. A file without a grammar falls back to plain hunks.
+- **Secrets:** each detector reports its fixture credential and not its near misses (wrong length, wrong charset, the AWS documentation key), in parsed, unparsed and skipped files, untracked files and a patch on stdin. A removed credential is not reported. The credential is absent from every output.
+- **Sensitive files:** each kind gives one fact from a git range and from the same patch on stdin, whatever the skip reason, including a deleted workflow, a rename away from a sensitive path, a file past the file limit and a manifest under `vendor/`.
+- **Dependencies, lockfiles, workflows:** fixture changes per ecosystem and per rule give the added, removed, changed, moved, notable and `not parsed` outcomes of section 4. A 200-package upgrade is one line of the brief. A patch on stdin gives the path fact only.
+- **Complexity:** each mode matches hand-computed values on a fixture function per language, including closures, `else if` chains and logical operators. A language without a table reports `unmeasured`, never 0. Unchanged functions never appear, a function that crosses a threshold in either direction does, and `--all` lists every changed function.
+- **Commands:** `summary` reports added, removed and signature-changed exported symbols and whether tests changed. `diff` groups hunks by symbol and shows plain hunks where a file has no symbols. Two runs on one range are byte-identical. `--json` validates against the published schema for every command, including the error document.
 
 ## 15. Open questions
 
-- JSON schema details, in particular for `diff` and `summary`.
 - Whether `diff` has a token budget option, as explore has `--budget`.
+- Whether the `api:` counts should leave out files deleted as a whole, as the facts to look at do.
