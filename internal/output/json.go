@@ -65,8 +65,28 @@ type diffFile struct {
 	OldPath string       `json:"oldPath,omitempty"`
 	Status  patch.Status `json:"status"`
 	// Removed is the line count of a deleted file, whose body is not shown.
-	Removed int        `json:"removed,omitempty"`
-	Hunks   []diffHunk `json:"hunks"`
+	Removed int `json:"removed,omitempty"`
+	// Parsed is whether Symbols group the changes. Hunks then hold the changed
+	// lines outside every symbol.
+	Parsed  bool         `json:"parsed"`
+	Symbols []diffSymbol `json:"symbols"`
+	Hunks   []diffHunk   `json:"hunks"`
+}
+
+type lineRange struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+type diffSymbol struct {
+	Status    string     `json:"status"`
+	Kind      string     `json:"kind"`
+	Name      string     `json:"name"`
+	Container string     `json:"container"`
+	Signature string     `json:"signature"`
+	Exported  bool       `json:"exported"`
+	Lines     lineRange  `json:"lines"`
+	Changes   []diffLine `json:"changes"`
 }
 
 type diffHunk struct {
@@ -83,10 +103,44 @@ type diffLine struct {
 }
 
 type summaryResults struct {
-	Files       []summaryFile `json:"files"`
-	Totals      totals        `json:"totals"`
-	Tests       change.Tests  `json:"tests"`
-	Unavailable []string      `json:"unavailable"`
+	Files []summaryFile `json:"files"`
+	// Symbols and API are absent for a patch, which has no sources.
+	Symbols     *symbolSummary `json:"symbols,omitempty"`
+	API         *[]apiChange   `json:"api,omitempty"`
+	Totals      totals         `json:"totals"`
+	Tests       change.Tests   `json:"tests"`
+	Unavailable []string       `json:"unavailable"`
+}
+
+type symbolSummary struct {
+	Added    int            `json:"added"`
+	Removed  int            `json:"removed"`
+	Modified int            `json:"modified"`
+	Kinds    map[string]int `json:"kinds"`
+	Unparsed int            `json:"unparsed"`
+	Changed  []symbolEntry  `json:"changed"`
+}
+
+type symbolEntry struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Container string `json:"container"`
+	Signature string `json:"signature"`
+	Exported  bool   `json:"exported"`
+	Line      int    `json:"line"`
+}
+
+type apiChange struct {
+	Path         string `json:"path"`
+	Status       string `json:"status"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	Container    string `json:"container"`
+	Signature    string `json:"signature"`
+	OldSignature string `json:"oldSignature,omitempty"`
+	Line         int    `json:"line"`
 }
 
 type summaryFile struct {
@@ -103,38 +157,59 @@ type totals struct {
 	Removed int `json:"removed"`
 }
 
-// unavailable are the facts a patch cannot give.
-var unavailable = []string{"symbols", "complexity", "api"}
+// Facts that a call cannot give are listed in unavailable.
+var (
+	patchUnavailable = []string{"symbols", "complexity", "api"}
+	rangeUnavailable = []string{"complexity"}
+)
 
 // DiffJSON is the document of the diff command.
 func DiffJSON(src any, c change.Change) []byte {
 	r := diffResults{Files: []diffFile{}}
 	for _, f := range c.Files {
-		df := diffFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Hunks: []diffHunk{}}
+		df := diffFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Parsed: f.Parsed, Symbols: []diffSymbol{}, Hunks: []diffHunk{}}
+		for _, sym := range f.Symbols {
+			df.Symbols = append(df.Symbols, diffSymbol{
+				Status: sym.Status, Kind: sym.Kind, Name: sym.Name, Container: sym.Container, Signature: sym.Signature,
+				Exported: sym.Exported, Lines: lineRange{sym.Start, sym.End}, Changes: jsonLines(sym.Lines),
+			})
+		}
 		if f.Status == patch.Deleted {
 			df.Removed = f.Removed
 			r.Files = append(r.Files, df)
 			continue
 		}
-		for _, h := range f.Hunks {
-			dh := diffHunk{OldStart: h.OldStart, NewStart: h.NewStart, Context: h.Context, Lines: []diffLine{}}
-			for _, l := range h.Lines {
-				kind := "removed"
-				if l.Added {
-					kind = "added"
-				}
-				dh.Lines = append(dh.Lines, diffLine{Kind: kind, Line: l.Num, Text: l.Text})
-			}
-			df.Hunks = append(df.Hunks, dh)
+		hunks := f.Hunks
+		if f.Parsed {
+			hunks = f.Outside
+		}
+		for _, h := range hunks {
+			df.Hunks = append(df.Hunks, diffHunk{OldStart: h.OldStart, NewStart: h.NewStart, Context: h.Context, Lines: jsonLines(h.Lines)})
 		}
 		r.Files = append(r.Files, df)
 	}
 	return marshal(document{Schema, "diff", src, c.Skipped, r})
 }
 
+func jsonLines(lines []patch.Line) []diffLine {
+	out := []diffLine{}
+	for _, l := range lines {
+		kind := "removed"
+		if l.Added {
+			kind = "added"
+		}
+		out = append(out, diffLine{Kind: kind, Line: l.Num, Text: l.Text})
+	}
+	return out
+}
+
 // SummaryJSON is the document of the summary command.
 func SummaryJSON(src any, c change.Change) []byte {
-	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), Unavailable: unavailable}
+	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), Unavailable: patchUnavailable}
+	if c.Analyzed {
+		r.Unavailable = rangeUnavailable
+		r.Symbols, r.API = symbolsJSON(c), apiJSON(c)
+	}
 	for _, f := range c.Files {
 		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.Added, f.Removed})
 		r.Totals.Added += f.Added
@@ -142,6 +217,27 @@ func SummaryJSON(src any, c change.Change) []byte {
 	}
 	r.Totals.Files = len(c.Files)
 	return marshal(document{Schema, "summary", src, c.Skipped, r})
+}
+
+func symbolsJSON(c change.Change) *symbolSummary {
+	n := c.Symbols()
+	out := &symbolSummary{Added: n.Added, Removed: n.Removed, Modified: n.Modified, Kinds: n.Kinds, Unparsed: c.Unparsed, Changed: []symbolEntry{}}
+	for _, f := range c.Files {
+		for _, s := range f.Symbols {
+			out.Changed = append(out.Changed, symbolEntry{f.Path, s.Status, s.Kind, s.Name, s.Container, s.Signature, s.Exported, s.Start})
+		}
+	}
+	return out
+}
+
+func apiJSON(c change.Change) *[]apiChange {
+	out := []apiChange{}
+	for _, f := range c.Files {
+		for _, a := range f.API {
+			out = append(out, apiChange{a.Path, a.Status, a.Kind, a.Name, a.Container, a.Signature, a.OldSignature, a.Line})
+		}
+	}
+	return &out
 }
 
 // ErrorDocument is what stdout holds on exit 2 with --json.

@@ -1,0 +1,7 @@
+gone.go (deleted, 5 lines)
+new.go (added)
+  @@
+  +1	package a
+  +2	
+  added function New()
+    +3	func New() {}

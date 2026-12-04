@@ -1,0 +1,7 @@
+symbols: 3 changed (added 1, modified 0, removed 2; function 3)
+  gone.go (deleted file): removed 2 function
+  new.go (added file): added 1 function
+api changes: 3
+  removed function gone.go:3 Gone()
+  removed function gone.go:5 Also()
+  added function new.go:3 New()

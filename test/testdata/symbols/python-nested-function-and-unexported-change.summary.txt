@@ -1,0 +1,6 @@
+symbols: 3 changed (added 0, modified 3, removed 0; function 3)
+  modified function m.py:5 method.inner(b)
+  modified function m.py:10 top(x, y=3)
+  modified function m.py:14 _hidden(x, z)
+api changes: 1
+  changed function m.py:10 top(x, y=3) (was (x, y=2))

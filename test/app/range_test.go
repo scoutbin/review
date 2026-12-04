@@ -143,7 +143,10 @@ renamed:
   old/name.txt -> old/renamed.txt
 total: 4 files +2 -2
 tests: not changed (4 other files)
-symbols, complexity and API changes: not available
+symbols: 0 changed
+unparsed: 1 file, shown as plain hunks in diff
+api changes: 0
+complexity: not available
 `},
 		{"three dots start at the merge base", []string{"summary", "main...feature"}, 0, `review <base>..<feature>
 skipped: 1 generated, 1 vendored, 1 large
@@ -155,7 +158,10 @@ renamed:
   old/name.txt -> old/renamed.txt
 total: 3 files +2 -1
 tests: not changed (3 other files)
-symbols, complexity and API changes: not available
+symbols: 0 changed
+unparsed: 1 file, shown as plain hunks in diff
+api changes: 0
+complexity: not available
 `},
 		{"no range reads from the merge base to the working tree", []string{"summary"}, 0, `review <base>..working tree (base <base>, head <feature> + uncommitted)
 skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary, 2 large
@@ -171,7 +177,12 @@ renamed:
   old/name.txt -> old/renamed.txt
 total: 7 files +7 -1
 tests: not changed (7 other files)
-symbols, complexity and API changes: not available
+symbols: 1 changed (added 1, modified 0, removed 0; function 1)
+  added function a.go:5 B()
+unparsed: 2 files, shown as plain hunks in diff
+api changes: 1
+  added function a.go:5 B()
+complexity: not available
 `},
 	}
 	for _, tc := range testcases {
@@ -199,7 +210,7 @@ func TestWorkingTreeDiffShowsUntrackedFilesAsAdded(t *testing.T) {
 	}
 	got := r.run(t, "diff").stdout
 	for _, want := range []string{
-		"a.go (modified)\n  @@ func A() {}\n  +4\t\n  +5\tfunc B() {}\n",
+		"a.go (modified)\n  @@ func A() {}\n  +4\t\n  added function B()\n    +5\tfunc B() {}\n",
 		"u.txt (added)\n  @@\n  +1\tx\n  +2\ty\n",
 		"empty.txt (added)\n",
 		"staged.go (added)\n",

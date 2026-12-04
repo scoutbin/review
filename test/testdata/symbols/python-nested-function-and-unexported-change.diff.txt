@@ -1,0 +1,10 @@
+m.py (modified)
+  modified function method.inner(b)
+    -6	            return b + 1
+    +6	            return b + 2
+  modified function top(x, y=3)
+    -10	def top(x, y=2):
+    +10	def top(x, y=3):
+  modified function _hidden(x, z)
+    -14	def _hidden(x):
+    +14	def _hidden(x, z):

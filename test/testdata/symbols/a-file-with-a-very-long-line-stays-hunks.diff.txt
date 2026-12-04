@@ -1,0 +1,4 @@
+a.go (modified)
+  @@ package a
+  -5	func F() {}
+  +5	func F() { return }

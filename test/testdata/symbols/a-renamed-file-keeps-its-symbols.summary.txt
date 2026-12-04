@@ -1,0 +1,3 @@
+symbols: 1 changed (added 0, modified 1, removed 0; function 1)
+  modified function new.go:7 Two() int
+api changes: 0

@@ -1,0 +1,4 @@
+old.go -> new.go (renamed)
+  modified function Two() int
+    -8		return 2
+    +8		return 22

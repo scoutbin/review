@@ -1,0 +1,4 @@
+J.java (modified)
+  modified method J.put(String a)
+    -7	        System.out.println(a);
+    +7	        System.out.println(a + 1);

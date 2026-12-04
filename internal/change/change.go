@@ -45,16 +45,26 @@ func (s Skipped) Total() int {
 	return s.Lockfile + s.Generated + s.Vendored + s.Binary + s.Minified + s.Large
 }
 
-// File is a file that is shown, with its changed line counts.
+// File is a file that is shown, with its changed line counts. A parsed file
+// has its changed lines grouped: Symbols holds the lines inside symbols and
+// Outside the rest.
 type File struct {
 	patch.File
 	Added, Removed int
+	Parsed         bool
+	Symbols        []Symbol
+	Outside        []patch.Hunk
+	API            []API
 }
 
-// Change is what is left of a patch. Files are in path order.
+// Change is what is left of a patch. Files are in path order. Analyzed is set
+// when the files were read on both sides, and Unparsed counts the files that
+// could not be grouped by symbol.
 type Change struct {
-	Files   []File
-	Skipped Skipped
+	Files    []File
+	Skipped  Skipped
+	Analyzed bool
+	Unparsed int
 }
 
 var (

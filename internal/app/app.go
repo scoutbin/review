@@ -2,11 +2,13 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"github.com/scoutbin/review/internal/analyze"
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/git"
 	"github.com/scoutbin/review/internal/output"
@@ -14,6 +16,7 @@ import (
 	"github.com/scoutbin/review/internal/text"
 	"github.com/scoutbin/spine"
 	"github.com/scoutbin/spine/cli"
+	"github.com/scoutbin/syntax/engine"
 )
 
 // maxInput is the largest patch that is read.
@@ -123,8 +126,31 @@ func (a *app) load(rng, root string) (change.Change, source, error) {
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
+	ch, err := analyzeRange(repo, r, change.New(loaded.Files, loaded.Marks))
+	if err != nil {
+		return change.Change{}, source{}, gitFailure(err)
+	}
 	out := output.Range(r)
-	return change.New(loaded.Files, loaded.Marks), source{out.Header(), out}, nil
+	return ch, source{out.Header(), out}, nil
+}
+
+// analyzeRange groups the changes of a range by symbol.
+func analyzeRange(repo git.Repo, r git.Range, ch change.Change) (change.Change, error) {
+	if len(ch.Files) == 0 {
+		return ch, nil
+	}
+	src, err := repo.OpenSources(r)
+	if err != nil {
+		return ch, err
+	}
+	ctx := context.Background()
+	eng := engine.New(ctx, "")
+	defer eng.Close(ctx)
+	ch, err = analyze.Run(ctx, eng, src, ch)
+	if cerr := src.Close(); err == nil {
+		err = cerr
+	}
+	return ch, err
 }
 
 // loadPatch reads the patch on stdin.

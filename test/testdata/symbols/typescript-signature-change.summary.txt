@@ -1,0 +1,6 @@
+symbols: 3 changed (added 0, modified 3, removed 0; function 2; method 1)
+  modified method t.ts:2 Svc.run(a: string, b: string): string
+  modified function t.ts:7 build(a: number, b: number): number
+  modified function t.ts:11 local(a: number, b: number)
+api changes: 1
+  changed function t.ts:7 build(a: number, b: number): number (was (a: number): number)
