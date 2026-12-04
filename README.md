@@ -138,7 +138,7 @@ Exit codes: 0 when the range has changes, 1 when it has no files, and 2 for a us
 | Output           | Tokens  | Against `git diff` (523,780) |
 | ---------------- | ------- | ---------------------------- |
 | `review diff`    | 359,914 | -31.3%                       |
-| `review summary` | 2,178   | -99.6%                       |
+| `review summary` | 2,259   | -99.6%                       |
 
 All 30,564 added lines in non-skipped files appear in `review diff`. Removed lines are shown, or collapsed under a deleted file or a removed symbol. The saving is uneven: it is 5% to 19% on ranges that only add code, and over 90% on large deletions and dependency upgrades. The measurements were taken on one machine at one commit. They do not measure whether a reviewer finds more bugs.
 
