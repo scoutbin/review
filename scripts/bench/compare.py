@@ -60,7 +60,7 @@ CORPUS = [
 LOCKFILES = {"go.sum", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock",
              "packages.lock.json"}
 HUNK = re.compile(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-FILE_HEAD = re.compile(r"^(?P<path>\S.*) \((?P<status>added|modified|deleted|renamed)(?:[ ,][^)]*)?\)$")
+FILE_HEAD = re.compile(r"^(?P<path>\S.*) \((?P<status>added|modified|deleted|renamed|mode)(?:[ ,][^)]*)?\)$")
 RUN = re.compile(r"^@@ (?:-(\d+)(?:,\d+)? ?)?(?:\+(\d+)(?:,\d+)? ?)?@@")
 REMOVED_SYM = re.compile(r"^removed .*  lines (\d+)(?:-(\d+))?$")
 
@@ -153,7 +153,7 @@ def reason(b):
         return "binary"
     if name in LOCKFILES:
         return "lockfile"
-    if b.path.startswith(("vendor/", "node_modules/")) or "/vendor/" in b.path or "/node_modules/" in b.path:
+    if b.path.startswith(("vendor/", "node_modules/")):
         return "vendored"
     return "generated"
 
@@ -162,7 +162,11 @@ def parse_review(text):
     """Return (files, shown, deleted, removed_symbols) from review's text output."""
     files, shown, deleted, removed, cur = [], Counter(), {}, {}, None
     old = new = 0
+    in_skipped = False
     for line in text.split("\n"):
+        if in_skipped and line.startswith(" "):
+            continue
+        in_skipped = line.startswith("skipped:")
         if line.startswith("@@ "):
             m = RUN.match(line)
             old, new = int(m[1] or 0), int(m[2] or 0)
@@ -174,6 +178,9 @@ def parse_review(text):
             else:
                 shown[(cur, "+", new, line[1:])] += 1
                 new += 1
+            continue
+        if line.startswith(" ") and cur:
+            old, new = old + 1, new + 1
             continue
         if line.startswith(("review ", "skipped:", "no changes")) or not line:
             continue
@@ -243,10 +250,13 @@ def attribution(doc):
         in_sym = set()
         for s in f["symbols"]:
             for c in s.get("changes") or []:
-                in_sym.add((c["kind"], c["line"], c["text"]))
+                if c["kind"] != "context":
+                    in_sym.add((c["kind"], c["line"], c["text"]))
         sym += len(in_sym)
         for h in f["hunks"]:
             for c in h["lines"]:
+                if c["kind"] == "context":
+                    continue
                 if (c["kind"], c["line"], c["text"]) in in_sym:
                     double += 1
                 elif f["parsed"]:
@@ -289,7 +299,7 @@ def analyse(name, repo, a, b, shape):
         if subprocess.run(["git", "-C", path, "cat-file", "-e", sha + "^{commit}"], env=ENV).returncode:
             sys.exit(f"{path} has no commit {sha}")
     git = lambda *args: measure(["git", *args, rng], path)
-    base3, base0 = git("diff"), git("diff", "-U0")
+    base3, base1, base0 = git("diff"), git("diff", "-U1"), git("diff", "-U0")
     histogram = run(["git", "diff", "--no-ext-diff", "--no-textconv", "--histogram", "-U0", "--find-renames", rng], path)[1].stdout
     rd = review("diff", rng, repo=path)
     rs = review("summary", rng, repo=path)
@@ -312,7 +322,7 @@ def analyse(name, repo, a, b, shape):
     return {"name": name, "repo": repo, "shape": shape, "range": rng, "files": len(blocks),
             "skipped": sum(skipped.values()), "plus": sum(len(x.added) for x in flat),
             "minus": sum(len(x.removed) for x in flat),
-            "cmds": [("`git diff`", base3), ("`git diff -U0`", base0), ("`review diff`", rd),
+            "cmds": [("`git diff`", base3), ("`git diff -U1`", base1), ("`git diff -U0`", base0), ("`review diff`", rd),
                      ("`review summary`", rs), ("`git diff \\| review diff`", pd), ("`git diff \\| review summary`", ps)],
             "q": q, "qp": qp, "attr": (sym, hunk_parsed, hunk_plain, double), "noise": cat, "skip_check": check,
             "skip_expected": expected, "skip_got": got}
@@ -348,7 +358,7 @@ def main():
             rows.append([label, f"{c['bytes']:,}", f"{c['lines']:,}", f"{c['tokens']:,}", f"{c['ms']:,.0f}"])
     table(["Command", "Bytes", "Lines", "Tokens", "Median ms"], rows)
 
-    tot = [{"bytes": 0, "lines": 0, "tokens": 0, "ms": 0.0} for _ in range(6)]
+    tot = [{"bytes": 0, "lines": 0, "tokens": 0, "ms": 0.0} for _ in range(7)]
     for r in results:
         for i, (_, c) in enumerate(r["cmds"]):
             for k in tot[i]:
@@ -356,11 +366,11 @@ def main():
     print("## Tokens and reduction\n")
     rows = [[r["name"], *[f"{c['tokens']:,}" for _, c in r["cmds"]]] for r in results]
     rows.append(["**Total**", *[f"**{t['tokens']:,}**" for t in tot]])
-    table(["Range", "git diff", "git diff -U0", "review diff", "review summary", "pipe diff", "pipe summary"], rows)
-    for idx, title in ((0, "git diff"), (1, "git diff -U0")):
+    table(["Range", "git diff", "git diff -U1", "git diff -U0", "review diff", "review summary", "pipe diff", "pipe summary"], rows)
+    for idx, title in ((0, "git diff"), (1, "git diff -U1"), (2, "git diff -U0")):
         print(f"Change in tokens against `{title}`; negative is smaller.\n")
-        rows = [[r["name"], *[pct(r["cmds"][i][1]["tokens"], r["cmds"][idx][1]["tokens"]) for i in range(2, 6)]] for r in results]
-        rows.append(["**Total**", *[f"**{pct(tot[i]['tokens'], tot[idx]['tokens'])}**" for i in range(2, 6)]])
+        rows = [[r["name"], *[pct(r["cmds"][i][1]["tokens"], r["cmds"][idx][1]["tokens"]) for i in range(3, 7)]] for r in results]
+        rows.append(["**Total**", *[f"**{pct(tot[i]['tokens'], tot[idx]['tokens'])}**" for i in range(3, 7)]])
         table(["Range", "review diff", "review summary", "pipe diff", "pipe summary"], rows)
     print(f"Total median ms: " + ", ".join(f"{label.strip('`')} {t['ms']:,.0f}" for (label, _), t in zip(results[0]["cmds"], tot)) + "\n")
 
@@ -418,8 +428,8 @@ def main():
         n = r["noise"]
         sums.update(n)
         rows.append([r["name"], f"{r['cmds'][0][1]['tokens']:,}", *[f"{tokens(n[c]):,}" for c in cols],
-                     f"{r['cmds'][2][1]['tokens']:,}"])
-    rows.append(["**Total**", f"**{tot[0]['tokens']:,}**", *[f"**{tokens(sums[c]):,}**" for c in cols], f"**{tot[2]['tokens']:,}**"])
+                     f"{r['cmds'][3][1]['tokens']:,}"])
+    rows.append(["**Total**", f"**{tot[0]['tokens']:,}**", *[f"**{tokens(sums[c]):,}**" for c in cols], f"**{tot[3]['tokens']:,}**"])
     table(["Range", "git diff", "Context", "Headers", "Lockfile", "Generated or minified", "Vendored", "Binary",
            "Collapsed deletions", "Kept", "review diff"], rows)
     print("Skipped-file reasons are classified here from the patch (binary marker, lockfile name, vendor path, otherwise "
