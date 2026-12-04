@@ -173,6 +173,19 @@ type sensitiveFile struct {
 	NotParsedReason string `json:"notParsedReason,omitempty"`
 	Lockfile        bool   `json:"lockfile,omitempty"`
 	LockfileOnly    bool   `json:"lockfileOnly,omitempty"`
+	// Workflow is set for a workflow or action file that was parsed, even
+	// when it holds no finding, and WorkflowNotParsed for one that was not.
+	Workflow          *[]workflowFinding `json:"workflow,omitempty"`
+	WorkflowNotParsed bool               `json:"workflowNotParsed,omitempty"`
+}
+
+type workflowFinding struct {
+	Rule    string `json:"rule"`
+	Job     string `json:"job,omitempty"`
+	Step    string `json:"step,omitempty"`
+	Detail  string `json:"detail"`
+	Line    int    `json:"line,omitempty"`
+	Notable bool   `json:"notable"`
 }
 
 type dependency struct {
@@ -347,6 +360,16 @@ func sensitiveJSON(s change.SensitiveFile) sensitiveFile {
 			deps = append(deps, dependency(d))
 		}
 		out.Dependencies = &deps
+	}
+	switch s.WorkflowState {
+	case change.ManifestParsed:
+		findings := []workflowFinding{}
+		for _, w := range s.Workflow {
+			findings = append(findings, workflowFinding(w))
+		}
+		out.Workflow = &findings
+	case change.ManifestNotParsed:
+		out.WorkflowNotParsed, out.NotParsedReason = true, s.Reason
 	}
 	return out
 }

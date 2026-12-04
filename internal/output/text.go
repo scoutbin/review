@@ -451,6 +451,7 @@ func writeAll(b *strings.Builder, c change.Change) {
 		writeAPI(b, c)
 		writeComplexity(b, c)
 		writeDependencies(b, c)
+		writeWorkflows(b, c)
 	}
 }
 
@@ -475,6 +476,32 @@ func writeDependencies(b *strings.Builder, c change.Change) {
 				break
 			}
 			b.WriteString("  " + pad(text.Escape(scopeText(d)), scopeW) + "  " + pad(text.Escape(d.Name), nameW) + "  " + dependencyText(d) + "\n")
+		}
+	}
+}
+
+// writeWorkflows lists every finding of every workflow and action file, one
+// per line in the order of the file, with its line and place.
+func writeWorkflows(b *strings.Builder, c change.Change) {
+	for _, s := range c.Sensitive {
+		if len(s.Workflow) == 0 {
+			continue
+		}
+		shown := s.Workflow[:min(len(s.Workflow), maxDependencyLines)]
+		var lineW, placeW int
+		for _, w := range shown {
+			lineW, placeW = max(lineW, len(strconv.Itoa(w.Line))), max(placeW, len(text.Escape(brief.WorkflowPlace(s.Path, w))))
+		}
+		b.WriteString("workflow: " + text.Escape(s.Path) + "\n")
+		for _, w := range shown {
+			line := ""
+			if w.Line > 0 {
+				line = strconv.Itoa(w.Line)
+			}
+			b.WriteString("  " + strings.Repeat(" ", lineW-len(line)) + line + "  " + pad(text.Escape(brief.WorkflowPlace(s.Path, w)), placeW) + "  " + text.Escape(w.Detail) + "\n")
+		}
+		if more := len(s.Workflow) - len(shown); more > 0 {
+			b.WriteString("  +" + strconv.Itoa(more) + " more, see --json\n")
 		}
 	}
 }

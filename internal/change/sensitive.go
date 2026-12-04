@@ -29,9 +29,11 @@ var Kinds = []Kind{Dependency, CI, Build, Governance, Mode, Symlink, Submodule}
 // or skipped. Path is the new path, or the old path of a deleted file. OldOID
 // and NewOID name the two sides, for reading a manifest. Manifest says whether
 // the dependency changes of a manifest or lockfile were read, and Dependencies
-// holds them. Reason says why a lockfile was not parsed. Lockfile is set for a
-// file that is a lockfile whatever its format, and LockfileOnly when no
-// manifest of its ecosystem changed beside it.
+// holds them. Workflow holds the findings of a workflow or action file that was
+// read, and WorkflowState says whether it was. Reason says why a lockfile or a
+// workflow was not parsed. Lockfile is set for a file that is a lockfile
+// whatever its format, and LockfileOnly when no manifest of its ecosystem
+// changed beside it.
 type SensitiveFile struct {
 	Path         string
 	OldPath      string
@@ -46,6 +48,9 @@ type SensitiveFile struct {
 	Dependencies []DependencyChange
 	Lockfile     bool
 	LockfileOnly bool
+
+	Workflow      []WorkflowFinding
+	WorkflowState ManifestState
 }
 
 type pathRule struct {

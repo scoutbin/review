@@ -20,10 +20,7 @@ import (
 // change.MaxManifests and the lockfiles after the first change.MaxLockfiles
 // are not read. An error is a failure of git.
 func readManifests(src *git.Sources, c change.Change) ([]change.SensitiveFile, error) {
-	vendored := map[string]bool{}
-	for _, f := range c.SkippedFiles {
-		vendored[f.Path] = vendored[f.Path] || f.Reason == change.Vendored
-	}
+	vendored := vendoredPaths(c)
 	out := slices.Clone(c.Sensitive)
 	var manifests, locks int
 	for i, s := range out {
@@ -71,6 +68,14 @@ func readManifests(src *git.Sources, c change.Change) ([]change.SensitiveFile, e
 		}
 	}
 	return out, nil
+}
+
+func vendoredPaths(c change.Change) map[string]bool {
+	vendored := map[string]bool{}
+	for _, f := range c.SkippedFiles {
+		vendored[f.Path] = vendored[f.Path] || f.Reason == change.Vendored
+	}
+	return vendored
 }
 
 // manifestChanged is whether a manifest that the lockfile at p resolves

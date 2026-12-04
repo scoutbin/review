@@ -118,9 +118,9 @@ func TestSensitiveFactsOfARangeAndOfItsPatch(t *testing.T) {
 			}
 			for name, out := range map[string]string{"range": fromRepo.stdout, "patch": fromPatch.stdout} {
 				facts, skipped := sensitiveFacts(t, out)
-				// A range reads the manifests too, and these have no dependency change.
+				// A range reads the manifests and workflows too, and these have no change.
 				for i := range facts {
-					facts[i] = strings.TrimSuffix(facts[i], ": no dependency changes")
+					facts[i] = strings.TrimSuffix(strings.TrimSuffix(facts[i], ": no dependency changes"), ": no findings")
 				}
 				if !slices.Equal(facts, tc.want) || !slices.Equal(skipped, tc.skipped) {
 					t.Errorf("%s: facts %q, skipped %q, want %q, %q", name, facts, skipped, tc.want, tc.skipped)

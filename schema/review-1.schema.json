@@ -300,7 +300,7 @@
             },
             "lookAt": {
               "type": "array",
-              "description": "What a reviewer looks at first, ranked: untracked files, sensitive files with the notable dependency changes of their manifests, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
+              "description": "What a reviewer looks at first, ranked: untracked files, sensitive files with the notable dependency changes of their manifests and the notable findings of their workflows, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
               "items": {
                 "type": "object",
                 "required": ["fact", "path", "detail"],
@@ -317,7 +317,8 @@
                       "large-file",
                       "untracked",
                       "sensitive",
-                      "dependency"
+                      "dependency",
+                      "workflow"
                     ]
                   },
                   "path": {
@@ -425,7 +426,48 @@
                   },
                   "notParsedReason": {
                     "type": "string",
-                    "description": "Lockfiles only, with dependenciesNotParsed: why, such as over 32 MiB, over 50000 packages, invalid or unsupported format, unreadable or after the first 10 lockfiles."
+                    "description": "Why a lockfile or a workflow was not parsed, with dependenciesNotParsed or workflowNotParsed. For a lockfile, such as over 32 MiB, over 50000 packages, invalid or unsupported format, unreadable or after the first 10 lockfiles. For a workflow, such as over 1 MiB, unreadable, symlink or submodule, after the first 50 workflows, over 2000 findings, or head or base with the line and the reason YAML was not read."
+                  },
+                  "workflow": {
+                    "type": "array",
+                    "description": "What a workflow (.github/workflows/*.yml or *.yaml) or an action file (action.yml or action.yaml) introduced or altered, read on both sides of a range, in the order of the lines in the head. Empty when nothing was found. Absent for a patch, for a deleted file, for a file that is not one of those and for one that was not parsed.",
+                    "items": {
+                      "type": "object",
+                      "required": ["rule", "detail", "notable"],
+                      "properties": {
+                        "rule": {
+                          "enum": [
+                            "trigger",
+                            "permissions",
+                            "uses",
+                            "injection",
+                            "secrets"
+                          ],
+                          "description": "trigger: pull_request_target or workflow_run added. permissions: a scope that is write after the change and was not before, write-all, or the key removed where it restricted. uses: a reference that is not pinned to a commit, or a pinned one that was added or changed. injection: an untrusted context read by an expression in a run script or a github-script script. secrets: secrets: inherit added to a job."
+                        },
+                        "job": {
+                          "type": "string",
+                          "description": "The job id. Absent for the workflow itself and for the steps of an action file."
+                        },
+                        "step": {
+                          "type": "string",
+                          "description": "The id or name of the step, else # and its number. Absent when the finding is not in a step."
+                        },
+                        "detail": { "type": "string" },
+                        "line": {
+                          "type": "integer",
+                          "description": "The line in the head. Absent for permissions removed from the workflow."
+                        },
+                        "notable": {
+                          "type": "boolean",
+                          "description": "False for a pinned uses that was added or changed, which is listed with --all and here only."
+                        }
+                      }
+                    }
+                  },
+                  "workflowNotParsed": {
+                    "const": true,
+                    "description": "Set when a workflow or action file could not be read or parsed on one side, was over 1 MiB, or came after the first 50 of the change. notParsedReason says why."
                   },
                   "lockfile": {
                     "const": true,

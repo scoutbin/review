@@ -60,6 +60,9 @@ func Run(ctx context.Context, eng *engine.Engine, src *git.Sources, c change.Cha
 	if err != nil {
 		return change.Change{}, err
 	}
+	if err := readWorkflows(src, sensitive, vendoredPaths(c)); err != nil {
+		return change.Change{}, err
+	}
 	c.Files, c.Sensitive, c.Analyzed = files, sensitive, true
 	for _, f := range files {
 		if len(f.Hunks) > 0 && !f.Parsed {

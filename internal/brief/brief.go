@@ -15,6 +15,7 @@ import (
 	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
 	"github.com/scoutbin/review/internal/text"
+	"github.com/scoutbin/review/internal/workflow"
 	"github.com/scoutbin/syntax/lang"
 )
 
@@ -26,6 +27,7 @@ const (
 	Untracked     Kind = "untracked"
 	Sensitive     Kind = "sensitive"
 	Dependency    Kind = "dependency"
+	Workflow      Kind = "workflow"
 	APIRemoved    Kind = "api-removed"
 	APIChanged    Kind = "api-changed"
 	APIAdded      Kind = "api-added"
@@ -37,7 +39,7 @@ const (
 )
 
 var rank = map[Kind]int{
-	Untracked: 5, Sensitive: 6, Dependency: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
+	Untracked: 5, Sensitive: 6, Dependency: 6, Workflow: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
 	Untested: 50, Unparsed: 60, LargeFunction: 70, LargeFile: 80,
 }
 
@@ -62,8 +64,9 @@ func rankOf(f Fact) int {
 	return rankComplexityWarn
 }
 
-// maxNotable bounds the notable dependency changes of one manifest that the
-// brief lists, so a manifest that adds many does not push out other facts.
+// maxNotable bounds the notable dependency changes of one manifest, or the
+// findings of one workflow, that the brief lists, so a file that adds many does
+// not push out other facts.
 const maxNotable = 5
 
 // maxLargest bounds the largest files and the largest functions of a patch.
@@ -158,12 +161,15 @@ func Patch(c change.Change) []Fact {
 }
 
 // sensitive lists the files of c that are sensitive, deleted ones included,
-// each followed by the notable dependency changes of a manifest or lockfile
-// and the note of a lockfile that changed alone.
+// each followed by the notable dependency changes of a manifest or lockfile,
+// the findings of a workflow and the note of a lockfile that changed alone.
 func sensitive(c change.Change) []Fact {
 	var facts []Fact
 	for _, s := range c.Sensitive {
 		listed, unlisted := notable(s)
+		if s.WorkflowState == change.ManifestParsed {
+			listed, unlisted = workflowFacts(s)
+		}
 		detail := sensitiveDetail(s)
 		if unlisted > 0 {
 			detail += ", " + strconv.Itoa(unlisted) + " notable not listed"
@@ -205,6 +211,50 @@ func notable(s change.SensitiveFile) (listed []Fact, unlisted int) {
 		listed = append(listed, Fact{Kind: Dependency, Path: s.Path, Symbol: d.Name, Detail: notableDetail(d)})
 	}
 	return listed, unlisted
+}
+
+// workflowFacts lists the notable findings of a workflow or action file, the
+// first maxNotable of them in the order of their lines, and counts the rest.
+func workflowFacts(s change.SensitiveFile) (listed []Fact, unlisted int) {
+	for _, w := range s.Workflow {
+		switch {
+		case !w.Notable:
+		case len(listed) == maxNotable:
+			unlisted++
+		default:
+			listed = append(listed, Fact{Kind: Workflow, Path: s.Path, Line: w.Line, Symbol: WorkflowPlace(s.Path, w), Detail: w.Detail})
+		}
+	}
+	return listed, unlisted
+}
+
+// WorkflowPlace says where a finding stands: its job, else the workflow or the
+// action file.
+func WorkflowPlace(p string, w change.WorkflowFinding) string {
+	switch {
+	case w.Job != "":
+		return "job " + w.Job
+	case workflow.IsAction(p):
+		return "action"
+	}
+	return "workflow"
+}
+
+// workflowSummary counts the notable findings of a workflow or action file.
+func workflowSummary(s change.SensitiveFile) string {
+	var n int
+	for _, w := range s.Workflow {
+		if w.Notable {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return "no findings"
+	case 1:
+		return "1 finding"
+	}
+	return strconv.Itoa(n) + " findings"
 }
 
 // notableDetail names what kind of entry changed and how: "install script
@@ -324,8 +374,13 @@ func sensitiveDetail(s change.SensitiveFile) string {
 		parts = append(parts, status)
 	}
 	detail := strings.Join(parts, ", ")
-	if s.Manifest != "" {
+	switch {
+	case s.Manifest != "":
 		detail += ": " + dependencySummary(s)
+	case s.WorkflowState == change.ManifestParsed:
+		detail += ": " + workflowSummary(s)
+	case s.WorkflowState == change.ManifestNotParsed:
+		detail += ": not parsed: " + s.Reason
 	}
 	return detail
 }
