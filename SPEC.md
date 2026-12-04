@@ -10,12 +10,12 @@ review is not a reviewer. It has no LLM, no judgement, no scores and no pass/fai
 
 The scoutbin tools cover the life of a change:
 
-| Tool      | Stage                  | Answers                                 |
-| --------- | ---------------------- | --------------------------------------- |
-| `explore` | during development     | Context about a codebase                |
-| `review`  | before release         | Facts about a change                    |
-| `pin`     | any                    | System behaviour of commands            |
-| `digest`  | any                    | Facts from logs                         |
+| Tool      | Stage              | Answers                      |
+| --------- | ------------------ | ---------------------------- |
+| `explore` | during development | Context about a codebase     |
+| `review`  | before release     | Facts about a change         |
+| `pin`     | any                | System behaviour of commands |
+| `digest`  | any                | Facts from logs              |
 
 review is built on two shared modules:
 
@@ -39,14 +39,14 @@ review is built on two shared modules:
 
 ## 3. Range
 
-| Call                  | Base                                 | Head                                          |
-| --------------------- | ------------------------------------ | --------------------------------------------- |
-| `review <cmd>`        | Merge base of `HEAD` and the default branch | The working tree, uncommitted work included |
-| `review <cmd> A..B`   | Commit `A`                           | Commit `B`                                    |
-| `review <cmd> A...B`  | Merge base of `A` and `B`            | Commit `B`                                    |
-| `review <cmd> --uncommitted` | `HEAD`                        | The working tree and untracked files (`git diff HEAD`) |
-| `review <cmd> --staged`      | `HEAD`                        | The index (`git diff --staged`)               |
-| `review <cmd> --unstaged`    | The index                     | The working tree and untracked files (`git diff`) |
+| Call                         | Base                                        | Head                                                   |
+| ---------------------------- | ------------------------------------------- | ------------------------------------------------------ |
+| `review <cmd>`               | Merge base of `HEAD` and the default branch | The working tree, uncommitted work included            |
+| `review <cmd> A..B`          | Commit `A`                                  | Commit `B`                                             |
+| `review <cmd> A...B`         | Merge base of `A` and `B`                   | Commit `B`                                             |
+| `review <cmd> --uncommitted` | `HEAD`                                      | The working tree and untracked files (`git diff HEAD`) |
+| `review <cmd> --staged`      | `HEAD`                                      | The index (`git diff --staged`)                        |
+| `review <cmd> --unstaged`    | The index                                   | The working tree and untracked files (`git diff`)      |
 
 The three flags work on `summary` and `diff`. They are mutually exclusive, and a usage error (exit 2) together with a range or `-`. The JSON scope of each call is `branch` (no flag), `uncommitted`, `staged`, `unstaged` or `commits` (`A..B`, `A...B`); a patch on stdin has `source` instead.
 
@@ -109,11 +109,11 @@ Each skipped file is listed with its path, its reason and its added and removed 
 
 ## 5. Commands
 
-| Command                 | Question it answers                 | Output                                                                                     |
-| ----------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------ |
-| `review diff [range]`    | "What changed, by symbol?"          | A condensed diff grouped by changed symbol. The main input for an AI reviewer              |
-| `review summary [range]` | "Where do I start reviewing?"       | A brief: counts, what to look at first, API changes and whether tests changed. The default command |
-| `review comment [range]` | "Put the summary on the pull request." | Renders `summary` as a pull request comment and creates or updates it. GitHub only. Opt-in |
+| Command                  | Question it answers                    | Output                                                                                             |
+| ------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `review diff [range]`    | "What changed, by symbol?"             | A condensed diff grouped by changed symbol. The main input for an AI reviewer                      |
+| `review summary [range]` | "Where do I start reviewing?"          | A brief: counts, what to look at first, API changes and whether tests changed. The default command |
+| `review comment [range]` | "Put the summary on the pull request." | Renders `summary` as a pull request comment and creates or updates it. GitHub only. Opt-in         |
 
 `review` without a command, and a patch piped to `review`, run `summary`. `diff` is the drill-down for the changed lines.
 
@@ -183,14 +183,14 @@ The header is followed by the sections of the command. `diff` has the skipped-fi
 
 `--json` writes one JSON document per call.
 
-| Field     | Type   | Content                                                                            |
-| --------- | ------ | ---------------------------------------------------------------------------------- |
-| `schema`  | string | `review/1`                                                                         |
-| `command` | string | `diff`, `summary` or `comment`                                                     |
-| `range`   | object | `scope`, `base` and `head`, and `workingTree` (below)                              |
-| `skipped` | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`, `large` |
-| `skippedFiles` | array | One entry per skipped file: `path`, `reason`, `added` and `removed`. Both counts are 0 for a binary file |
-| `results` | object | Command-specific, below                                                            |
+| Field          | Type   | Content                                                                                                  |
+| -------------- | ------ | -------------------------------------------------------------------------------------------------------- |
+| `schema`       | string | `review/1`                                                                                               |
+| `command`      | string | `diff`, `summary` or `comment`                                                                           |
+| `range`        | object | `scope`, `base` and `head`, and `workingTree` (below)                                                    |
+| `skipped`      | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`, `large`                    |
+| `skippedFiles` | array  | One entry per skipped file: `path`, `reason`, `added` and `removed`. Both counts are 0 for a binary file |
+| `results`      | object | Command-specific, below                                                                                  |
 
 - `range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the three local scopes `head` is `HEAD`, the commit the index and the working tree sit on, and `base` is `HEAD` too, except for `unstaged` whose base side is the index and `base` is empty. Both are empty in a repository without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and for `staged`, whose head side is the index.
 - `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `oldMode` and `newMode`, `symbols` and `hunks`. `oldMode` and `newMode` are file modes such as `100644`, and each is absent when the patch does not tell it (an added file has no `oldMode`). A line, in `hunks` and in a symbol's `changes`, has `kind`, `line` and `text`, and `noNewline` set to true when it ends its file without a newline, absent otherwise. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
@@ -210,10 +210,10 @@ A per-language role table maps node kinds to roles: `branch`, `loop`, `case`, `d
 - A `branch` is an `if`, and an `elif` or `else if` too. A `loop` is any `for`, `foreach`, `while`, `do`, `until` or `loop`, and a comprehension clause in Python. A `case` is one arm of a `switch`, `match`, `select` or `case`. A `default` arm is the one that matches anything: `default`, a wildcard `_` arm without a guard, or `*` in Bash. A `logical` is `&&`, `||` or `??` (`and` and `or` in Python) between two operands. A `ternary` is the conditional expression. An `else` is the part after `else`: it adds nothing, but it tells an `else if` from an `if`.
 - Role tables follow the node kinds of the grammar. A test checks that every kind in every table occurs in the fixtures, so a grammar update that renames a kind fails the tests.
 
-| Mode         | Definition                                                                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cyclomatic` | McCabe: 1, plus one for each branch, loop, non-default case, catch, ternary and logical operator                                                                |
-| `nesting`    | The most branches, loops and catches that enclose one another in the function, the innermost included. A function with no branch has nesting 0                    |
+| Mode         | Definition                                                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cyclomatic` | McCabe: 1, plus one for each branch, loop, non-default case, catch, ternary and logical operator                                               |
+| `nesting`    | The most branches, loops and catches that enclose one another in the function, the innermost included. A function with no branch has nesting 0 |
 
 - Both modes are always reported.
 - A chained branch (`elif`, `else if`) has the level of the `if` that opens the chain, so a long chain does not deepen. A ternary, a case arm and a logical operator add to `cyclomatic` and do not nest. A closure does not add a level of its own.
@@ -310,11 +310,11 @@ Non-guarantees:
 
 ## 11. Exit codes and compatibility
 
-| Code | Meaning                                                              |
-| ---- | -------------------------------------------------------------------- |
-| 0    | Success, the range has changes                                       |
-| 1    | Success, the range has no files. Only skipped files still exits 0     |
-| 2    | Usage error, or a git or GitHub API failure                          |
+| Code | Meaning                                                           |
+| ---- | ----------------------------------------------------------------- |
+| 0    | Success, the range has changes                                    |
+| 1    | Success, the range has no files. Only skipped files still exits 0 |
+| 2    | Usage error, or a git or GitHub API failure                       |
 
 - Complexity and thresholds never change the exit code. There is no gating.
 - `review comment` exits 0 when it skips posting, such as on a read-only token.

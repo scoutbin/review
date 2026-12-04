@@ -18,7 +18,9 @@
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": ["usage", "input", "repo", "range", "git", "internal"] },
+            "code": {
+              "enum": ["usage", "input", "repo", "range", "git", "internal"]
+            },
             "message": { "type": "string" }
           }
         }
@@ -35,17 +37,37 @@
           "type": "object",
           "required": ["scope", "base", "head", "workingTree"],
           "properties": {
-            "scope": { "enum": ["branch", "uncommitted", "staged", "unstaged", "commits"] },
-            "base": { "type": "string", "pattern": "^([0-9a-f]{40,64})?$", "description": "A commit SHA, or empty where the base side is the index or there is no commit yet." },
-            "head": { "type": "string", "pattern": "^([0-9a-f]{40,64})?$", "description": "A commit SHA. For uncommitted, staged and unstaged it is HEAD, the commit the index and the working tree sit on, and empty when there is no commit yet." },
-            "workingTree": { "type": "boolean", "description": "True when the head side is the working tree, with untracked files. False for commits and for staged, whose head side is the index." }
+            "scope": {
+              "enum": ["branch", "uncommitted", "staged", "unstaged", "commits"]
+            },
+            "base": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40,64})?$",
+              "description": "A commit SHA, or empty where the base side is the index or there is no commit yet."
+            },
+            "head": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40,64})?$",
+              "description": "A commit SHA. For uncommitted, staged and unstaged it is HEAD, the commit the index and the working tree sit on, and empty when there is no commit yet."
+            },
+            "workingTree": {
+              "type": "boolean",
+              "description": "True when the head side is the working tree, with untracked files. False for commits and for staged, whose head side is the index."
+            }
           }
         }
       ]
     },
     "skipped": {
       "type": "object",
-      "required": ["lockfile", "generated", "vendored", "binary", "minified", "large"],
+      "required": [
+        "lockfile",
+        "generated",
+        "vendored",
+        "binary",
+        "minified",
+        "large"
+      ],
       "properties": {
         "lockfile": { "type": "integer", "minimum": 0 },
         "generated": { "type": "integer", "minimum": 0 },
@@ -62,7 +84,16 @@
         "required": ["path", "reason", "added", "removed"],
         "properties": {
           "path": { "type": "string" },
-          "reason": { "enum": ["lockfile", "generated", "vendored", "binary", "minified", "large"] },
+          "reason": {
+            "enum": [
+              "lockfile",
+              "generated",
+              "vendored",
+              "binary",
+              "minified",
+              "large"
+            ]
+          },
           "added": { "type": "integer", "minimum": 0 },
           "removed": { "type": "integer", "minimum": 0 }
         }
@@ -76,18 +107,27 @@
         "kind": { "enum": ["added", "removed"] },
         "line": { "type": "integer" },
         "text": { "type": "string" },
-        "noNewline": { "type": "boolean", "description": "Set when the line ends its file without a newline. Absent otherwise." }
+        "noNewline": {
+          "type": "boolean",
+          "description": "Set when the line ends its file without a newline. Absent otherwise."
+        }
       }
     },
     "threshold": {
       "type": "object",
       "required": ["warn", "max"],
-      "properties": { "warn": { "type": "integer" }, "max": { "type": "integer" } }
+      "properties": {
+        "warn": { "type": "integer" },
+        "max": { "type": "integer" }
+      }
     },
     "beforeAfter": {
       "type": "object",
       "description": "The value before and after the change. A side without the function is absent.",
-      "properties": { "before": { "type": "integer", "minimum": 0 }, "after": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "before": { "type": "integer", "minimum": 0 },
+        "after": { "type": "integer", "minimum": 0 }
+      }
     },
     "symbolStatus": { "enum": ["added", "removed", "modified"] },
     "diffDocument": {
@@ -112,8 +152,14 @@
                   "path": { "type": "string" },
                   "oldPath": { "type": "string" },
                   "status": { "$ref": "#/$defs/status" },
-                  "oldMode": { "type": "string", "description": "The file mode before the change, such as 100644. Absent where the patch does not tell one." },
-                  "newMode": { "type": "string", "description": "The file mode after the change. 100755 is executable and 120000 is a symlink." },
+                  "oldMode": {
+                    "type": "string",
+                    "description": "The file mode before the change, such as 100644. Absent where the patch does not tell one."
+                  },
+                  "newMode": {
+                    "type": "string",
+                    "description": "The file mode after the change. 100755 is executable and 120000 is a symlink."
+                  },
                   "removed": { "type": "integer", "minimum": 1 },
                   "parsed": {
                     "type": "boolean",
@@ -123,7 +169,16 @@
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["status", "kind", "name", "container", "signature", "exported", "lines", "changes"],
+                      "required": [
+                        "status",
+                        "kind",
+                        "name",
+                        "container",
+                        "signature",
+                        "exported",
+                        "lines",
+                        "changes"
+                      ],
                       "properties": {
                         "status": { "$ref": "#/$defs/symbolStatus" },
                         "kind": { "type": "string" },
@@ -135,7 +190,10 @@
                           "type": "object",
                           "required": ["start", "end"],
                           "description": "Lines in the head, or in the base for a removed symbol.",
-                          "properties": { "start": { "type": "integer" }, "end": { "type": "integer" } }
+                          "properties": {
+                            "start": { "type": "integer" },
+                            "end": { "type": "integer" }
+                          }
                         },
                         "changes": {
                           "type": "array",
@@ -154,7 +212,10 @@
                         "oldStart": { "type": "integer" },
                         "newStart": { "type": "integer" },
                         "context": { "type": "string" },
-                        "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } }
+                        "lines": {
+                          "type": "array",
+                          "items": { "$ref": "#/$defs/line" }
+                        }
                       }
                     }
                   }
@@ -187,8 +248,14 @@
                   "path": { "type": "string" },
                   "oldPath": { "type": "string" },
                   "status": { "$ref": "#/$defs/status" },
-                  "oldMode": { "type": "string", "description": "The file mode before the change, such as 100644. Absent where the patch does not tell one." },
-                  "newMode": { "type": "string", "description": "The file mode after the change. 100755 is executable and 120000 is a symlink." },
+                  "oldMode": {
+                    "type": "string",
+                    "description": "The file mode before the change, such as 100644. Absent where the patch does not tell one."
+                  },
+                  "newMode": {
+                    "type": "string",
+                    "description": "The file mode after the change. 100755 is executable and 120000 is a symlink."
+                  },
                   "added": { "type": "integer", "minimum": 0 },
                   "removed": { "type": "integer", "minimum": 0 }
                 }
@@ -219,8 +286,23 @@
                 "type": "object",
                 "required": ["fact", "path", "detail"],
                 "properties": {
-                  "fact": { "enum": ["api-removed", "api-changed", "api-added", "complexity", "untested", "unparsed", "large-function", "large-file", "untracked"] },
-                  "path": { "type": "string", "description": "A file, or a directory ending in a slash." },
+                  "fact": {
+                    "enum": [
+                      "api-removed",
+                      "api-changed",
+                      "api-added",
+                      "complexity",
+                      "untested",
+                      "unparsed",
+                      "large-function",
+                      "large-file",
+                      "untracked"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "A file, or a directory ending in a slash."
+                  },
                   "line": { "type": "integer" },
                   "symbol": { "type": "string" },
                   "detail": { "type": "string" }
@@ -230,12 +312,22 @@
             "symbols": {
               "type": "object",
               "description": "Absent for a patch, which has no sources.",
-              "required": ["added", "removed", "modified", "kinds", "unparsed", "changed"],
+              "required": [
+                "added",
+                "removed",
+                "modified",
+                "kinds",
+                "unparsed",
+                "changed"
+              ],
               "properties": {
                 "added": { "type": "integer", "minimum": 0 },
                 "removed": { "type": "integer", "minimum": 0 },
                 "modified": { "type": "integer", "minimum": 0 },
-                "kinds": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+                "kinds": {
+                  "type": "object",
+                  "additionalProperties": { "type": "integer", "minimum": 0 }
+                },
                 "unparsed": {
                   "type": "integer",
                   "minimum": 0,
@@ -245,7 +337,16 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": ["path", "status", "kind", "name", "container", "signature", "exported", "line"],
+                    "required": [
+                      "path",
+                      "status",
+                      "kind",
+                      "name",
+                      "container",
+                      "signature",
+                      "exported",
+                      "line"
+                    ],
                     "properties": {
                       "path": { "type": "string" },
                       "status": { "$ref": "#/$defs/symbolStatus" },
@@ -265,7 +366,15 @@
               "description": "Exported symbols that were added, removed or changed their signature. Absent for a patch.",
               "items": {
                 "type": "object",
-                "required": ["path", "status", "kind", "name", "container", "signature", "line"],
+                "required": [
+                  "path",
+                  "status",
+                  "kind",
+                  "name",
+                  "container",
+                  "signature",
+                  "line"
+                ],
                 "properties": {
                   "path": { "type": "string" },
                   "status": { "enum": ["added", "removed", "changed"] },
@@ -297,7 +406,15 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": ["path", "status", "kind", "name", "container", "line", "unmeasured"],
+                    "required": [
+                      "path",
+                      "status",
+                      "kind",
+                      "name",
+                      "container",
+                      "line",
+                      "unmeasured"
+                    ],
                     "properties": {
                       "path": { "type": "string" },
                       "status": { "$ref": "#/$defs/symbolStatus" },
@@ -316,7 +433,10 @@
                 }
               }
             },
-            "unavailable": { "type": "array", "items": { "enum": ["symbols", "complexity", "api"] } }
+            "unavailable": {
+              "type": "array",
+              "items": { "enum": ["symbols", "complexity", "api"] }
+            }
           }
         }
       }

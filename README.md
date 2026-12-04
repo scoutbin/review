@@ -36,14 +36,14 @@ Run `review version` to confirm the install.
 
 `install.sh` and `install.ps1` read these variables:
 
-| Variable                    | Default                                                                 | Purpose                                                                                                         |
-| --------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `REVIEW_VERSION`            | Newest release on the track                                             | Install this tag. Takes precedence over `REVIEW_TRACK`                                                          |
-| `REVIEW_TRACK`              | `stable`                                                                | `stable`, `alpha`, `beta` or `rc`                                                                               |
-| `REVIEW_INSTALL_DIR`        | `~/.local/bin` (install.sh), `%LOCALAPPDATA%\review\bin` (install.ps1)  | Install directory                                                                                               |
-| `REVIEW_NO_MODIFY_PATH`     | Unset                                                                   | Set to `1` to stop the installer from changing PATH                                                             |
-| `REVIEW_DOWNLOAD_BASE_URL`  | GitHub                                                                  | Mirror for release assets. Must start with `https://` or `file://`. Requires `REVIEW_VERSION`                   |
-| `REVIEW_GITHUB_TOKEN`       | None                                                                    | Token for the release lookup, to avoid the API rate limit. Not sent with downloads                              |
+| Variable                   | Default                                                                | Purpose                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `REVIEW_VERSION`           | Newest release on the track                                            | Install this tag. Takes precedence over `REVIEW_TRACK`                                        |
+| `REVIEW_TRACK`             | `stable`                                                               | `stable`, `alpha`, `beta` or `rc`                                                             |
+| `REVIEW_INSTALL_DIR`       | `~/.local/bin` (install.sh), `%LOCALAPPDATA%\review\bin` (install.ps1) | Install directory                                                                             |
+| `REVIEW_NO_MODIFY_PATH`    | Unset                                                                  | Set to `1` to stop the installer from changing PATH                                           |
+| `REVIEW_DOWNLOAD_BASE_URL` | GitHub                                                                 | Mirror for release assets. Must start with `https://` or `file://`. Requires `REVIEW_VERSION` |
+| `REVIEW_GITHUB_TOKEN`      | None                                                                   | Token for the release lookup, to avoid the API rate limit. Not sent with downloads            |
 
 A track installs the newest release on its upgrade path. `rc` takes rc or stable releases. `beta` takes beta, rc or stable. `alpha` takes any prerelease or stable.
 
@@ -99,14 +99,14 @@ modified function encloses(outer, inner *symbols.Symbol) bool  cyclomatic 2 -> 4
 
 Both commands take one range or one scope flag.
 
-| Call                         | Compares                                                    |
-| ---------------------------- | ----------------------------------------------------------- |
-| `review`                     | Merge base with the default branch to the working tree      |
-| `review A..B`                | Commit `A` to commit `B`                                    |
-| `review A...B`               | Merge base of `A` and `B` to `B`. The range of a pull request |
-| `review --uncommitted`       | `HEAD` to the working tree and untracked files              |
-| `review --staged`            | `HEAD` to the index                                         |
-| `review --unstaged`          | The index to the working tree and untracked files           |
+| Call                   | Compares                                                      |
+| ---------------------- | ------------------------------------------------------------- |
+| `review`               | Merge base with the default branch to the working tree        |
+| `review A..B`          | Commit `A` to commit `B`                                      |
+| `review A...B`         | Merge base of `A` and `B` to `B`. The range of a pull request |
+| `review --uncommitted` | `HEAD` to the working tree and untracked files                |
+| `review --staged`      | `HEAD` to the index                                           |
+| `review --unstaged`    | The index to the working tree and untracked files             |
 
 The same forms work with `review diff`. The scope flags cannot be combined with each other or with a range. An explicit range reads commits only, not the working tree. `--root <dir>` sets the repository, which otherwise is the nearest directory above the current one with a `.git`. The default branch is the one `refs/remotes/origin/HEAD` points to, else `main`, `master`, `origin/main` or `origin/master`. If none exists, review exits 2 and asks for an explicit range. Every output starts with a header that states what was compared.
 
@@ -131,10 +131,10 @@ Exit codes: 0 when the range has changes, 1 when it has no files, and 2 for a us
 
 [BENCH.md](BENCH.md) compares review with `git diff` on 10 fixed ranges in 5 repositories. Tokens are bytes divided by 4, rounded up.
 
-| Output                   | Tokens  | Against `git diff` (523,780) |
-| ------------------------ | ------- | ---------------------------- |
-| `review diff`            | 345,060 | -34.1%                       |
-| `review summary`         | 2,253   | -99.6%                       |
+| Output           | Tokens  | Against `git diff` (523,780) |
+| ---------------- | ------- | ---------------------------- |
+| `review diff`    | 345,060 | -34.1%                       |
+| `review summary` | 2,253   | -99.6%                       |
 
 All 30,482 added lines in non-skipped files appear in `review diff`. Removed lines are shown, or collapsed under a deleted file or a removed symbol. The saving is uneven: it is 5% to 20% on ranges that only add code, and over 90% on large deletions and dependency upgrades. The measurements were taken on one machine at one commit. They do not measure whether a reviewer finds more bugs.
 
@@ -148,12 +148,12 @@ The action installs the review binary. It does not run review.
     version: <tag>
 ```
 
-| Input         | Default                                                          | Purpose                                                      |
-| ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------ |
-| `version`     | Newest release on the track                                      | Release tag to install. Takes precedence over `track`        |
-| `track`       | `stable`                                                         | `stable`, `alpha`, `beta` or `rc`                            |
-| `install-dir` | `$RUNNER_TEMP/review/bin` (Windows: `RUNNER_TEMP\review\bin`)    | Install directory. Relative paths resolve from the workspace |
-| `token`       | `github.token`                                                   | Token for the release lookup. Not used for downloads         |
+| Input         | Default                                                       | Purpose                                                      |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------ |
+| `version`     | Newest release on the track                                   | Release tag to install. Takes precedence over `track`        |
+| `track`       | `stable`                                                      | `stable`, `alpha`, `beta` or `rc`                            |
+| `install-dir` | `$RUNNER_TEMP/review/bin` (Windows: `RUNNER_TEMP\review\bin`) | Install directory. Relative paths resolve from the workspace |
+| `token`       | `github.token`                                                | Token for the release lookup. Not used for downloads         |
 
 Outputs: `version` (the installed tag) and `path` (the absolute path of the executable).
 
