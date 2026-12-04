@@ -98,10 +98,12 @@ The counts by reason appear in every output, so a reader knows what was left out
 | Command                 | Question it answers                 | Output                                                                                     |
 | ----------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------ |
 | `review diff [range]`    | "What changed, by symbol?"          | A condensed diff grouped by changed symbol. The main input for an AI reviewer              |
-| `review summary [range]` | "What are the facts of this change?" | Changed symbols, complexity, API changes and whether tests changed                       |
+| `review summary [range]` | "Where do I start reviewing?"       | A brief: counts, what to look at first, API changes and whether tests changed. The default command |
 | `review comment [range]` | "Put the summary on the pull request." | Renders `summary` as a pull request comment and creates or updates it. GitHub only. Opt-in |
 
-spine adds `--json`, `--no-color` and `-h`. Every command takes `--root`.
+`review` without a command, and a patch piped to `review`, run `summary`. `diff` is the drill-down for the changed lines.
+
+spine adds `--json`, `--no-color` and `-h`. Every command takes `--root`. `summary` also takes `--all`.
 
 ### diff
 
@@ -114,10 +116,30 @@ spine adds `--json`, `--no-color` and `-h`. Every command takes `--root`.
 
 ### summary
 
-- **Changed symbols:** counts and a list by status and kind.
-- **Complexity:** before and after for the measured functions, reported as in section 7.
-- **API changes:** exported (public) symbols that were added, removed or changed signature. The exported rule is the one syntax applies for each language.
-- **Tests:** whether test files changed alongside non-test files. A file is a test file by its name or directory pattern for the language (`*_test.go`, `*.test.ts`, `test_*.py`, `tests/`, `src/test/` and similar). review reports the fact, not whether the tests are enough.
+The brief is short whatever the size of the change. It holds counts, a ranked list of what to look at, and one line per aggregated fact:
+
+```text
+review <header>
+14 files, 23 symbols changed (5 added, 2 removed, 16 modified), skipped: 1 lockfile
+look at:
+  internal/auth/session.go  method Store.NewSession  exported signature changed
+  internal/api/handler.go   function Delete          exported, removed
+  internal/auth/            code changed, no test changed
+api: 2 added, 1 removed, 1 signature changed
+tests: 3 test files changed alongside 11 other files
+complexity: not available yet
+next: review diff for the changed lines
+```
+
+- **Counts:** files, and for a range the symbols changed by status. Files deleted as a whole count in one line, `deleted: N files, M lines removed`, and not in the list.
+- **Look at:** the facts a reviewer reads first, ranked by kind, then by path, then by line: exported symbols removed, exported symbols whose signature changed, exported symbols added, then directories with changed code and no changed test, then the unparsed files with the most changed lines. Complexity facts rank after the API facts once they exist. The list shows 10 facts and ends with `+N more, use --all` when there are more. Files deleted as a whole add no facts.
+- **Directories without a test:** a directory is a package. A package is tested when a changed test file is in it, or below a test directory whose path from that directory ends the package path, as `test/app/x_test.go` covers `internal/app`. A file is a test file by its name or directory pattern for the language (`*_test.go`, `*.test.ts`, `test_*.py`, `tests/`, `src/test/` and similar). Only files with a grammar count as code.
+- **API changes:** counts of exported (public) symbols that were added, removed or changed signature. The exported rule is the one syntax applies for each language.
+- **Tests:** whether test files changed alongside other files. review reports the fact, not whether the tests are enough.
+- **Complexity:** before and after for the measured functions, reported as in section 7. Until then the line says `complexity: not available yet`.
+- **`--all`:** lists every fact to look at, then every file by status, every changed symbol and every API change.
+
+A patch on stdin has no sources. Its brief has the same layout from what a patch holds: the files and lines changed, the directories without a changed test, the functions named in the hunk headers with the most changed lines, and the files with the most. It ends with a line saying that symbols, API and complexity need a git range.
 
 ### comment
 
@@ -135,7 +157,7 @@ Every output starts with a header line:
 review 4f2a9c1..working tree (base 4f2a9c1, head 9be03d7 + uncommitted)
 ```
 
-The header is followed by the skipped-file counts, then the sections of the command. A change with nothing to report prints the header and `no changes`.
+The header is followed by the sections of the command. `diff` has the skipped-file counts before them, and `summary` has them on its counts line. A change with nothing to report prints the header and `no changes`.
 
 `--json` writes one JSON document per call.
 
@@ -148,7 +170,7 @@ The header is followed by the skipped-file counts, then the sections of the comm
 | `results` | object | Command-specific, below                                                            |
 
 - `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `symbols` and `hunks`. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
-- `summary`: `symbols`, `complexity`, `api` and `tests`.
+- `summary`: the full fact document: `files`, `totals`, `tests`, `symbols`, `api`, and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
 - `comment`: `action` (`created`, `updated`, `unchanged`, `skipped`), `url` when known and `reason` when skipped.
 
 On exit 2, stdout holds `{ "schema", "error": { "code", "message" } }`. The message also goes to stderr as one line. Without `--json`, errors go to stderr only.

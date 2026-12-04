@@ -131,8 +131,17 @@ func TestRangeForms(t *testing.T) {
 		code int
 		want string
 	}{
-		{"two dots compare two commits and ignore the working tree", []string{"summary", "main..feature"}, 0, `review <main>..<feature>
-skipped: 1 generated, 1 vendored, 1 large
+		{"two dots compare two commits and ignore the working tree", []string{"summary", "--all", "main..feature"}, 0, `review <main>..<feature>
+4 files, 0 symbols changed (0 added, 0 removed, 0 modified), skipped: 1 generated, 1 vendored, 1 large
+deleted: 1 file, 1 line removed
+look at:
+  ./            code changed, no test changed
+  gen/keep.txt  2 lines changed, not parsed
+api: no changes
+tests: no test file changed (4 other files)
+complexity: not available yet
+unparsed: 1 file, shown as plain hunks in diff
+next: review diff for the changed lines
 modified:
   gen/keep.txt +1 -1
 added:
@@ -141,48 +150,40 @@ deleted:
   main.go +0 -1
 renamed:
   old/name.txt -> old/renamed.txt
-total: 4 files +2 -2
-tests: not changed (4 other files)
 symbols: 0 changed
-unparsed: 1 file, shown as plain hunks in diff
 api changes: 0
-complexity: not available
 `},
-		{"three dots start at the merge base", []string{"summary", "main...feature"}, 0, `review <base>..<feature>
-skipped: 1 generated, 1 vendored, 1 large
+		{"three dots start at the merge base", []string{"summary", "--all", "main...feature"}, 0, `review <base>..<feature>
+3 files, 0 symbols changed (0 added, 0 removed, 0 modified), skipped: 1 generated, 1 vendored, 1 large
+look at:
+  ./            code changed, no test changed
+  gen/keep.txt  2 lines changed, not parsed
+api: no changes
+tests: no test file changed (3 other files)
+complexity: not available yet
+unparsed: 1 file, shown as plain hunks in diff
+next: review diff for the changed lines
 modified:
   gen/keep.txt +1 -1
 added:
   feature.go +1 -0
 renamed:
   old/name.txt -> old/renamed.txt
-total: 3 files +2 -1
-tests: not changed (3 other files)
 symbols: 0 changed
-unparsed: 1 file, shown as plain hunks in diff
 api changes: 0
-complexity: not available
 `},
 		{"no range reads from the merge base to the working tree", []string{"summary"}, 0, `review <base>..working tree (base <base>, head <feature> + uncommitted)
-skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary, 2 large
-modified:
-  a.go +2 -0
-  gen/keep.txt +1 -1
-added:
-  empty.txt
-  feature.go +1 -0
-  staged.go +1 -0
-  u.txt +2 -0
-renamed:
-  old/name.txt -> old/renamed.txt
-total: 7 files +7 -1
-tests: not changed (7 other files)
-symbols: 1 changed (added 1, modified 0, removed 0; function 1)
-  added function a.go:5 B()
+7 files, 1 symbol changed (1 added, 0 removed, 0 modified), skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary, 2 large
+look at:
+  a.go          function B  exported, added
+  ./            code changed, no test changed
+  gen/keep.txt  2 lines changed, not parsed
+  u.txt         2 lines changed, not parsed
+api: 1 added, 0 removed, 0 signature changed
+tests: no test file changed (7 other files)
+complexity: not available yet
 unparsed: 2 files, shown as plain hunks in diff
-api changes: 1
-  added function a.go:5 B()
-complexity: not available
+next: review diff for the changed lines
 `},
 	}
 	for _, tc := range testcases {

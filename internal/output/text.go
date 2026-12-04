@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/scoutbin/review/internal/brief"
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/patch"
 	"github.com/scoutbin/review/internal/text"
@@ -68,13 +69,144 @@ func writeLines(b *strings.Builder, indent string, lines []patch.Line) {
 
 var statusOrder = []patch.Status{patch.Modified, patch.Added, patch.Deleted, patch.Renamed, patch.ModeOnly}
 
-// SummaryText renders the files by status, the totals and the tests.
-func SummaryText(header string, c change.Change) string {
+// maxLookAt is the number of facts the brief lists.
+const maxLookAt = 10
+
+// SummaryText renders the brief of a change: the counts, what to look at
+// first, and the aggregated facts. With all it follows with every file, symbol
+// and API change.
+func SummaryText(header string, c change.Change, all bool) string {
 	var b strings.Builder
 	if !intro(&b, header, c) {
 		return b.String()
 	}
-	var added, removed int
+	b.Reset()
+	b.WriteString(header + "\n")
+	b.WriteString(countsLine(c) + "\n")
+	if n, removed := deleted(c); n > 0 {
+		b.WriteString("deleted: " + count(n, "file") + ", " + count(removed, "line") + " removed\n")
+	}
+	var facts []brief.Fact
+	if c.Analyzed {
+		facts = brief.Range(c)
+	} else {
+		facts = brief.Patch(c)
+	}
+	writeLookAt(&b, facts, all)
+	if c.Analyzed {
+		b.WriteString(apiLine(c) + "\n")
+	}
+	b.WriteString(testsLine(c.Tests()) + "\n")
+	if c.Analyzed {
+		b.WriteString("complexity: not available yet\n")
+		if c.Unparsed > 0 {
+			b.WriteString("unparsed: " + count(c.Unparsed, "file") + ", shown as plain hunks in diff\n")
+		}
+	} else {
+		b.WriteString("note: symbols, API and complexity need a git range\n")
+	}
+	b.WriteString("next: review diff for the changed lines\n")
+	if all {
+		writeAll(&b, c)
+	}
+	return b.String()
+}
+
+func countsLine(c change.Change) string {
+	out := count(len(c.Files), "file")
+	if c.Analyzed {
+		n := c.Symbols()
+		out += ", " + count(n.Added+n.Removed+n.Modified, "symbol") + " changed (" + strconv.Itoa(n.Added) + " added, " +
+			strconv.Itoa(n.Removed) + " removed, " + strconv.Itoa(n.Modified) + " modified)"
+	} else {
+		var added, removed int
+		for _, f := range c.Files {
+			added += f.Added
+			removed += f.Removed
+		}
+		out += ", +" + strconv.Itoa(added) + " -" + strconv.Itoa(removed)
+	}
+	if c.Skipped.Total() > 0 {
+		out += ", skipped: " + skipped(c.Skipped)
+	}
+	return out
+}
+
+// deleted counts the files removed as a whole and their lines.
+func deleted(c change.Change) (files, lines int) {
+	for _, f := range c.Files {
+		if f.Status == patch.Deleted {
+			files++
+			lines += f.Removed
+		}
+	}
+	return files, lines
+}
+
+func writeLookAt(b *strings.Builder, facts []brief.Fact, all bool) {
+	if len(facts) == 0 {
+		b.WriteString("look at: nothing flagged\n")
+		return
+	}
+	b.WriteString("look at:\n")
+	shown := facts
+	if !all && len(shown) > maxLookAt {
+		shown = shown[:maxLookAt]
+	}
+	var pathW, symW int
+	for _, f := range shown {
+		pathW = max(pathW, len(text.Escape(f.Path)))
+		symW = max(symW, len(text.Escape(f.Symbol)))
+	}
+	for _, f := range shown {
+		row := "  " + pad(text.Escape(f.Path), pathW) + "  "
+		if f.Symbol != "" {
+			row += pad(text.Escape(f.Symbol), symW) + "  "
+		}
+		b.WriteString(row + f.Detail + "\n")
+	}
+	if more := len(facts) - len(shown); more > 0 {
+		b.WriteString("  +" + strconv.Itoa(more) + " more, use --all\n")
+	}
+}
+
+func pad(s string, w int) string {
+	return s + strings.Repeat(" ", max(0, w-len(s)))
+}
+
+func apiLine(c change.Change) string {
+	var added, removed, changed int
+	for _, f := range c.Files {
+		for _, a := range f.API {
+			switch a.Status {
+			case change.SymbolAdded:
+				added++
+			case change.SymbolRemoved:
+				removed++
+			default:
+				changed++
+			}
+		}
+	}
+	if added+removed+changed == 0 {
+		return "api: no changes"
+	}
+	return "api: " + strconv.Itoa(added) + " added, " + strconv.Itoa(removed) + " removed, " + strconv.Itoa(changed) + " signature changed"
+}
+
+func testsLine(t change.Tests) string {
+	switch {
+	case t.Alongside:
+		return "tests: " + count(t.TestFiles, "test file") + " changed alongside " + count(t.OtherFiles, "other file")
+	case t.TestFiles > 0:
+		return "tests: only test files changed (" + count(t.TestFiles, "test file") + ")"
+	}
+	return "tests: no test file changed (" + count(t.OtherFiles, "other file") + ")"
+}
+
+// writeAll lists every file by status, and for a range every symbol and API
+// change.
+func writeAll(b *strings.Builder, c change.Change) {
 	for _, status := range statusOrder {
 		n := 0
 		for _, f := range c.Files {
@@ -90,28 +222,12 @@ func SummaryText(header string, c change.Change) string {
 				b.WriteString(" +" + strconv.Itoa(f.Added) + " -" + strconv.Itoa(f.Removed))
 			}
 			b.WriteByte('\n')
-			added += f.Added
-			removed += f.Removed
 		}
 	}
-	b.WriteString("total: " + count(len(c.Files), "file") + " +" + strconv.Itoa(added) + " -" + strconv.Itoa(removed) + "\n")
-	t := c.Tests()
-	switch {
-	case t.Alongside:
-		b.WriteString("tests: changed alongside other files (" + count(t.TestFiles, "test file") + ", " + count(t.OtherFiles, "other file") + ")\n")
-	case t.TestFiles > 0:
-		b.WriteString("tests: only test files changed (" + count(t.TestFiles, "test file") + ")\n")
-	default:
-		b.WriteString("tests: not changed (" + count(t.OtherFiles, "other file") + ")\n")
+	if c.Analyzed {
+		writeSymbols(b, c)
+		writeAPI(b, c)
 	}
-	if !c.Analyzed {
-		b.WriteString("symbols, complexity and API changes: not available\n")
-		return b.String()
-	}
-	writeSymbols(&b, c)
-	writeAPI(&b, c)
-	b.WriteString("complexity: not available\n")
-	return b.String()
 }
 
 func writeSymbols(b *strings.Builder, c change.Change) {
@@ -142,9 +258,6 @@ func writeSymbols(b *strings.Builder, c change.Change) {
 		for _, s := range f.Symbols {
 			b.WriteString("  " + s.Status + " " + s.Kind + " " + text.Escape(f.Path) + ":" + strconv.Itoa(s.Start) + " " + text.Escape(s.Label()) + "\n")
 		}
-	}
-	if c.Unparsed > 0 {
-		b.WriteString("unparsed: " + count(c.Unparsed, "file") + ", shown as plain hunks in diff\n")
 	}
 }
 

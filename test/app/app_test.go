@@ -3,8 +3,11 @@ package app_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,8 +29,26 @@ func runWith(t testing.TB, stdin io.Reader, piped bool, args ...string) result {
 	return runDeps(t, app.Deps{Stdin: stdin, StdinPatch: piped}, args...)
 }
 
+// compiledDir is the compiled grammar cache that every test shares, so the
+// grammars are compiled once per run of the tests.
+var compiledDir string
+
+func TestMain(m *testing.M) {
+	tmp, err := os.MkdirTemp("", "review-test")
+	if err != nil {
+		panic(err)
+	}
+	compiledDir = filepath.Join(tmp, "code")
+	code := m.Run()
+	os.RemoveAll(tmp)
+	os.Exit(code)
+}
+
 func runDeps(t testing.TB, deps app.Deps, args ...string) result {
 	t.Helper()
+	if deps.CompiledDir == "" {
+		deps.CompiledDir = compiledDir
+	}
 	var stdout, stderr bytes.Buffer
 	env := spine.Env{
 		Stdout: &stdout,
@@ -61,9 +82,10 @@ func TestCommandsOutput(t *testing.T) {
 		golden string
 	}{
 		{"diff", []string{"diff"}, "diff.txt"},
-		{"diff by default", nil, "diff.txt"},
+		{"summary by default", nil, "summary.txt"},
 		{"diff with - as the range", []string{"diff", "-"}, "diff.txt"},
 		{"summary", []string{"summary"}, "summary.txt"},
+		{"summary with all", []string{"summary", "--all"}, "summary.all.txt"},
 		{"diff json", []string{"diff", "--json"}, "diff.json"},
 		{"summary json", []string{"summary", "--json"}, "summary.json"},
 	}
@@ -168,5 +190,69 @@ func TestTextEscapesControlCharactersJSONKeepsThem(t *testing.T) {
 	}
 	if got := doc.Results.Files[0].Path; got != "x\x1b[2Jy" {
 		t.Errorf("json path = %q", got)
+	}
+}
+
+func manyPackages(n int) string {
+	var b strings.Builder
+	for i := range n {
+		name := fmt.Sprintf("pkg%02d/a.go", i)
+		fmt.Fprintf(&b, "diff --git a/%[1]s b/%[1]s\n--- a/%[1]s\n+++ b/%[1]s\n@@ -1 +1 @@\n-a\n+b\n", name)
+	}
+	return b.String()
+}
+
+func TestBriefCapsTheLookAtList(t *testing.T) {
+	patch := manyPackages(12)
+	testcases := []struct {
+		name      string
+		args      []string
+		listed    int
+		remainder string
+	}{
+		{"default", []string{"summary"}, 10, "  +7 more, use --all\n"},
+		{"all", []string{"summary", "--all"}, 12, ""},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := run(t, patch, tc.args...).stdout
+			if n := strings.Count(got, "code changed, no test changed"); n != tc.listed {
+				t.Errorf("%d facts listed, want %d:\n%s", n, tc.listed, got)
+			}
+			if has := strings.Contains(got, "more, use --all"); has != (tc.remainder != "") || !strings.Contains(got, tc.remainder) {
+				t.Errorf("remainder line wrong:\n%s", got)
+			}
+		})
+	}
+	var doc struct {
+		Results struct{ LookAt []struct{ Fact, Path string } }
+	}
+	if err := json.Unmarshal([]byte(run(t, patch, "summary", "--json").stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(doc.Results.LookAt); n != 17 || doc.Results.LookAt[0].Fact != "untested" || doc.Results.LookAt[0].Path != "pkg00/" {
+		t.Errorf("lookAt has %d entries: %+v", n, doc.Results.LookAt)
+	}
+}
+
+func TestInsecureCompiledDirIsIgnoredWithAWarning(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits do not apply")
+	}
+	r := fixture(t)
+	parent := filepath.Join(t.TempDir(), "review")
+	dir := filepath.Join(parent, "code")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	got := runDeps(t, app.Deps{Stdin: strings.NewReader(""), Dir: r.dir, CompiledDir: dir}, "summary", "main..feature")
+	if got.code != 0 || !strings.Contains(got.stderr, "warning: compiled code cache ignored") {
+		t.Errorf("code %d, stderr %q", got.code, got.stderr)
+	}
+	if want := runDeps(t, app.Deps{Stdin: strings.NewReader(""), Dir: r.dir}, "summary", "main..feature"); got.stdout != want.stdout {
+		t.Errorf("output differs without the cache:\n%s\nvs\n%s", got.stdout, want.stdout)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 
+	"github.com/scoutbin/review/internal/brief"
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/patch"
 )
@@ -109,7 +110,16 @@ type summaryResults struct {
 	API         *[]apiChange   `json:"api,omitempty"`
 	Totals      totals         `json:"totals"`
 	Tests       change.Tests   `json:"tests"`
+	LookAt      []lookAt       `json:"lookAt"`
 	Unavailable []string       `json:"unavailable"`
+}
+
+type lookAt struct {
+	Fact   brief.Kind `json:"fact"`
+	Path   string     `json:"path"`
+	Line   int        `json:"line,omitempty"`
+	Symbol string     `json:"symbol,omitempty"`
+	Detail string     `json:"detail"`
 }
 
 type symbolSummary struct {
@@ -205,10 +215,15 @@ func jsonLines(lines []patch.Line) []diffLine {
 
 // SummaryJSON is the document of the summary command.
 func SummaryJSON(src any, c change.Change) []byte {
-	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), Unavailable: patchUnavailable}
+	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), LookAt: []lookAt{}, Unavailable: patchUnavailable}
+	facts := brief.Patch(c)
 	if c.Analyzed {
 		r.Unavailable = rangeUnavailable
 		r.Symbols, r.API = symbolsJSON(c), apiJSON(c)
+		facts = brief.Range(c)
+	}
+	for _, f := range facts {
+		r.LookAt = append(r.LookAt, lookAt{f.Kind, f.Path, f.Line, f.Symbol, f.Detail})
 	}
 	for _, f := range c.Files {
 		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.Added, f.Removed})

@@ -35,13 +35,13 @@ func body(out string) string {
 	return lines[2]
 }
 
-// facts is the part of a summary that the symbols and the API make.
+// facts is the part of a full summary that the symbols and the API make.
 func facts(out string) string {
-	start, end := strings.Index(out, "symbols:"), strings.Index(out, "complexity:")
-	if start < 0 || end < 0 {
+	start := strings.Index(out, "symbols:")
+	if start < 0 {
 		return out
 	}
-	return out[start:end]
+	return out[start:]
 }
 
 const goBase = `package a
@@ -225,7 +225,7 @@ func TestSymbolsOfRange(t *testing.T) {
 			r := commitPair(t, tc.base, tc.head, tc.moves, tc.removed)
 			slug := strings.ReplaceAll(tc.name, " ", "-")
 			diff := body(r.run(t, "diff", "HEAD~1..HEAD").stdout)
-			summary := facts(r.run(t, "summary", "HEAD~1..HEAD").stdout)
+			summary := facts(r.run(t, "summary", "--all", "HEAD~1..HEAD").stdout)
 			for name, got := range map[string]string{slug + ".diff.txt": diff, slug + ".summary.txt": summary} {
 				if want := testdata(t, "symbols/"+name); got != want {
 					t.Errorf("%s:\n%s\nwant:\n%s", name, got, want)

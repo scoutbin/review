@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/scoutbin/review/internal/analyze"
+	"github.com/scoutbin/review/internal/cache"
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/git"
 	"github.com/scoutbin/review/internal/output"
@@ -31,6 +33,9 @@ type Deps struct {
 	StdinPatch bool
 	// Dir is the directory the search for a repository starts in.
 	Dir string
+	// CompiledDir keeps the compiled grammars between calls. It is created
+	// and checked to be private to the user. Empty compiles them in memory.
+	CompiledDir string
 }
 
 // OSDeps returns the Deps of the real process.
@@ -38,7 +43,7 @@ func OSDeps() Deps {
 	info, err := os.Stdin.Stat()
 	piped := err == nil && (info.Mode().IsRegular() || info.Mode()&os.ModeNamedPipe != 0)
 	dir, _ := os.Getwd()
-	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir}
+	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir, CompiledDir: cache.Dir()}
 }
 
 type app struct {
@@ -46,7 +51,7 @@ type app struct {
 	deps Deps
 }
 
-// Run executes args as review. A call without a command name runs diff.
+// Run executes args as review. A call without a command name runs summary.
 func Run(t spine.Tool, env spine.Env, deps Deps, args []string) int {
 	a := &app{env: env, deps: deps}
 	cmds := a.commands()
@@ -61,21 +66,22 @@ var (
 func (a *app) commands() []*cli.Command {
 	return []*cli.Command{
 		{
+			Name:    "summary",
+			Summary: "Show a reviewer brief of a change: what to look at first and the counts",
+			Args:    rangeArg,
+			Flags:   append(slices.Clone(rootFlag), cli.Flag{Name: "all", Kind: cli.KindBool, Help: "List every file, symbol and API change, and every fact to look at"}),
+			Run: func(c *cli.Context) error {
+				all := c.Bool("all")
+				return a.run(c, func(header string, ch change.Change) string { return output.SummaryText(header, ch, all) }, output.SummaryJSON)
+			},
+		},
+		{
 			Name:    "diff",
-			Summary: "Show the changed lines of a change, without context",
+			Summary: "Show the changed lines of a change, grouped by symbol, without context",
 			Args:    rangeArg,
 			Flags:   rootFlag,
 			Run: func(c *cli.Context) error {
 				return a.run(c, output.DiffText, output.DiffJSON)
-			},
-		},
-		{
-			Name:    "summary",
-			Summary: "Show the facts of a change",
-			Args:    rangeArg,
-			Flags:   rootFlag,
-			Run: func(c *cli.Context) error {
-				return a.run(c, output.SummaryText, output.SummaryJSON)
 			},
 		},
 	}
@@ -126,7 +132,7 @@ func (a *app) load(rng, root string) (change.Change, source, error) {
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
-	ch, err := analyzeRange(repo, r, change.New(loaded.Files, loaded.Marks))
+	ch, err := a.analyzeRange(repo, r, change.New(loaded.Files, loaded.Marks))
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
@@ -135,7 +141,7 @@ func (a *app) load(rng, root string) (change.Change, source, error) {
 }
 
 // analyzeRange groups the changes of a range by symbol.
-func analyzeRange(repo git.Repo, r git.Range, ch change.Change) (change.Change, error) {
+func (a *app) analyzeRange(repo git.Repo, r git.Range, ch change.Change) (change.Change, error) {
 	if len(ch.Files) == 0 {
 		return ch, nil
 	}
@@ -144,13 +150,27 @@ func analyzeRange(repo git.Repo, r git.Range, ch change.Change) (change.Change, 
 		return ch, err
 	}
 	ctx := context.Background()
-	eng := engine.New(ctx, "")
+	eng := engine.New(ctx, a.compiledDir())
 	defer eng.Close(ctx)
 	ch, err = analyze.Run(ctx, eng, src, ch)
 	if cerr := src.Close(); err == nil {
 		err = cerr
 	}
 	return ch, err
+}
+
+// compiledDir returns the directory for compiled grammars, or empty with a
+// warning when it cannot be used.
+func (a *app) compiledDir() string {
+	dir := a.deps.CompiledDir
+	if dir == "" {
+		return ""
+	}
+	if err := cache.Ensure(dir); err != nil {
+		fmt.Fprintf(a.env.Stderr, "warning: compiled code cache ignored: %s: %v\n", text.Escape(dir), err)
+		return ""
+	}
+	return dir
 }
 
 // loadPatch reads the patch on stdin.

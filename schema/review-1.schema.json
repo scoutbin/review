@@ -147,7 +147,7 @@
         "skipped": { "$ref": "#/$defs/skipped" },
         "results": {
           "type": "object",
-          "required": ["files", "totals", "tests", "unavailable"],
+          "required": ["files", "totals", "tests", "lookAt", "unavailable"],
           "properties": {
             "files": {
               "type": "array",
@@ -179,6 +179,21 @@
                 "testFiles": { "type": "integer", "minimum": 0 },
                 "otherFiles": { "type": "integer", "minimum": 0 },
                 "alongside": { "type": "boolean" }
+              }
+            },
+            "lookAt": {
+              "type": "array",
+              "description": "What a reviewer looks at first, ranked: exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out.",
+              "items": {
+                "type": "object",
+                "required": ["fact", "path", "detail"],
+                "properties": {
+                  "fact": { "enum": ["api-removed", "api-changed", "api-added", "untested", "unparsed", "large-function", "large-file"] },
+                  "path": { "type": "string", "description": "A file, or a directory ending in a slash." },
+                  "line": { "type": "integer" },
+                  "symbol": { "type": "string" },
+                  "detail": { "type": "string" }
+                }
               }
             },
             "symbols": {
