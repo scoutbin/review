@@ -5,3 +5,7 @@ api changes: 3
   removed function gone.go:3 Gone()
   removed function gone.go:5 Also()
   added function new.go:3 New()
+complexity: 3 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
+  removed function gone.go:3 Gone()  cyclomatic 1, nesting 0 (removed)
+  removed function gone.go:5 Also()  cyclomatic 1, nesting 0 (removed)
+  added function new.go:3 New()  cyclomatic 1, nesting 0 (added)

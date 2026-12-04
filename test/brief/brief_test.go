@@ -110,7 +110,6 @@ func TestPatchFacts(t *testing.T) {
 		"untested ./ ",
 		"large-function big.go func Big()",
 		"large-function big.go func Small()",
-		"large-file big.go ",
 		"large-file small.txt ",
 	}
 	var lines []string

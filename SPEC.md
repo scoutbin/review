@@ -127,19 +127,19 @@ look at:
   internal/auth/            code changed, no test changed
 api: 2 added, 1 removed, 1 signature changed
 tests: 3 test files changed alongside 11 other files
-complexity: not available yet
+complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5
 next: review diff for the changed lines
 ```
 
 - **Counts:** files, and for a range the symbols changed by status. Files deleted as a whole count in one line, `deleted: N files, M lines removed`, and not in the list.
-- **Look at:** the facts a reviewer reads first, ranked by kind, then by path, then by line: exported symbols removed, exported symbols whose signature changed, exported symbols added, then directories with changed code and no changed test, then the unparsed files with the most changed lines. Complexity facts rank after the API facts once they exist. The list shows 10 facts and ends with `+N more, use --all` when there are more. Files deleted as a whole add no facts.
+- **Look at:** the facts a reviewer reads first, ranked by kind, then by path, then by line: exported symbols removed, exported symbols whose signature changed, exported symbols added, then directories with changed code and no changed test, then the unparsed files with the most changed lines. Complexity facts follow the API facts (section 7). The list shows 10 facts and ends with `+N more, use --all` when there are more. Files deleted as a whole add no facts.
 - **Directories without a test:** a directory is a package. A package is tested when a changed test file is in it, or below a test directory whose path from that directory ends the package path, as `test/app/x_test.go` covers `internal/app`. A file is a test file by its name or directory pattern for the language (`*_test.go`, `*.test.ts`, `test_*.py`, `tests/`, `src/test/` and similar). Only files with a grammar count as code.
 - **API changes:** counts of exported (public) symbols that were added, removed or changed signature. The exported rule is the one syntax applies for each language.
 - **Tests:** whether test files changed alongside other files. review reports the fact, not whether the tests are enough.
-- **Complexity:** before and after for the measured functions, reported as in section 7. Until then the line says `complexity: not available yet`.
-- **`--all`:** lists every fact to look at, then every file by status, every changed symbol and every API change.
+- **Complexity:** one line for the functions changed, as in section 7. A patch on stdin has no sources and so no complexity.
+- **`--all`:** lists every fact to look at, then every file by status, every changed symbol, every API change and every changed function with its complexity before and after.
 
-A patch on stdin has no sources. Its brief has the same layout from what a patch holds: the files and lines changed, the directories without a changed test, the functions named in the hunk headers with the most changed lines, and the files with the most. It ends with a line saying that symbols, API and complexity need a git range.
+A patch on stdin has no sources. Its brief has the same layout from what a patch holds: the files and lines changed, the directories without a changed test, the functions named in the hunk headers with the most changed lines, and the files with the most, except a file that already shows through one of those functions. It ends with a line saying that symbols, API and complexity need a git range.
 
 ### comment
 
@@ -170,49 +170,58 @@ The header is followed by the sections of the command. `diff` has the skipped-fi
 | `results` | object | Command-specific, below                                                            |
 
 - `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `symbols` and `hunks`. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
-- `summary`: the full fact document: `files`, `totals`, `tests`, `symbols`, `api`, and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
+- `summary`: the full fact document: `files`, `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
 - `comment`: `action` (`created`, `updated`, `unchanged`, `skipped`), `url` when known and `reason` when skipped.
 
 On exit 2, stdout holds `{ "schema", "error": { "code", "message" } }`. The message also goes to stderr as one line. Without `--json`, errors go to stderr only.
 
 ## 7. Complexity
 
-Complexity is computed in review. syntax exposes only the node list of a file.
+Complexity is computed in review, from the node list that syntax gives for a file (`Nodes`). It is measured for the functions and methods in the changed symbols, and for them only.
 
 ### Roles and modes
 
-A per-language role table maps node kinds to roles: `branch`, `loop`, `case`, `default`, `catch`, `ternary`, `logical`, `else`, `function` and `jump`. A mode is a function over those roles.
+A per-language role table maps node kinds to roles: `branch`, `loop`, `case`, `default`, `catch`, `ternary`, `logical`, `else` and `function`. The languages with a table are Go, TypeScript, JavaScript, Python, Rust, Java, C# and Bash. A mode is a function over those roles.
 
-| Mode         | Definition                                                                                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cyclomatic` | McCabe: 1, plus one for each branch, loop, non-default case, catch, ternary and each `&&`, `\|\|` and `??`                                                    |
-| `nesting`    | Maximum nesting depth of branches and loops inside the function                                                                                             |
+- A `branch` is an `if`, and an `elif` or `else if` too. A `loop` is any `for`, `foreach`, `while`, `do`, `until` or `loop`, and a comprehension clause in Python. A `case` is one arm of a `switch`, `match`, `select` or `case`. A `default` arm is the one that matches anything: `default`, a wildcard `_` arm without a guard, or `*` in Bash. A `logical` is `&&`, `||` or `??` (`and` and `or` in Python) between two operands. A `ternary` is the conditional expression. An `else` is the part after `else`: it adds nothing, but it tells an `else if` from an `if`.
+- Role tables follow the node kinds of the grammar. A test checks that every kind in every table occurs in the fixtures, so a grammar update that renames a kind fails the tests.
+
+| Mode         | Definition                                                                                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cyclomatic` | McCabe: 1, plus one for each branch, loop, non-default case, catch, ternary and logical operator                                                                |
+| `nesting`    | The most branches, loops and catches that enclose one another in the function, the innermost included. A function with no branch has nesting 0                    |
 
 - Both modes are always reported.
-- Each mode has a threshold with a `warn` and a `max` level: `cyclomatic` warns at 10 with a max of 20, `nesting` warns at 4 with a max of 6.
+- A chained branch (`elif`, `else if`) has the level of the `if` that opens the chain, so a long chain does not deepen. A ternary, a case arm and a logical operator add to `cyclomatic` and do not nest. A closure does not add a level of its own.
+- Each mode has a threshold with a `warn` and a `max` level: `cyclomatic` warns at 10 with a max of 20, `nesting` warns at 4 with a max of 6. A value is at a level when it is equal to or over the threshold.
 
 ### Attribution
 
-- A node counts toward the innermost function or method that holds it, by byte range.
-- Anonymous functions and closures count toward the enclosing function.
-- Functions are matched across the two sides by file (after rename matching), container and name. An unmatched function is added or removed.
-- Overloads with the same container and name are matched by order of appearance.
+- A symbol has lines and no byte range, so its function is the outermost function node that lies within the symbol's lines. Lines are the only fact the symbol gives, and the outermost node stays exact when other code shares the line or a decorator comes first.
+- A decision node counts toward the innermost function symbol that holds it, by byte range.
+- Anonymous functions, closures and lambdas are not symbols and count toward the enclosing function, nesting included. A named function inside a function, and a C# local function, is a symbol of its own: its nodes count toward it and not toward the function around it.
+- Functions are matched across the two sides exactly as symbols are (section 5): by kind, container and name, in order of appearance for overloads. An unmatched function is added or removed.
+- Each side is parsed once more for its nodes, as `Extract` gives symbols and not nodes. That is done only for a side that holds a changed function and only when its language has a table, so a change to non-code files costs nothing, and a change that only adds or removes functions costs one parse of one side.
 
 ### Unmeasured
 
-A language without a role table reports the function as `unmeasured`. review never reports 0 and never guesses.
+A function is `unmeasured` when its language has no role table, when no function node was found for the symbol, when a syntax error lies inside it or when the tree could not be read. review never reports 0 and never guesses. A function with an unmeasured side has no value on either side.
 
 ### Reporting
 
-- By default review aggregates: one total line with the functions changed and the total increase and decrease.
-- Detail follows only for added functions at or over `warn` and for changed functions that cross a threshold level in either direction. Improvements are shown too.
-- `--all` lists every changed function.
+- The brief has one aggregate line: `complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5`. It counts the measured functions among the changed symbols. The increase is the cyclomatic complexity of added functions plus the rise of modified ones, the decrease the loss of modified and removed ones, and the max nesting is the deepest function after the change. Unmeasured functions are added to the line (`, 2 unmeasured`), and without any it reads `complexity: no functions changed`.
+- Look at holds one fact per function that crossed a threshold level in either direction, in the cyclomatic or the nesting mode, and one per added function at or over `warn`. The fact has the mode, the values, and the level crossed. Improvements are shown too. A function that crosses in both modes is one fact with a clause for each. The facts rank after the API facts, by the size of the move.
+- `--all` lists every changed function with its values before and after in both modes, `unmeasured` when it has none, and the thresholds.
+- `diff` adds `cyclomatic B -> A` to the header of a modified function when the value changed, and `cyclomatic A` to that of an added function when it is over 1.
+- JSON `summary` has `complexity` with the `thresholds` and `functions`: for each changed function, `path`, `status`, `kind`, `name`, `container`, `line`, `unmeasured`, and `cyclomatic` and `nesting` with `before` and `after`. A side without the function has no value for it, and an unmeasured function has neither mode.
 - Absolute values on unchanged functions are never reported.
 
 ```text
-complexity (cyclomatic): 6 functions changed, +9 -2
-  internal/auth/session.go:42-88 method Store.NewSession  8 -> 14  crossed warn (10)
-  internal/auth/token.go:31-38 function parseToken  12 -> 7  below warn (10)
+look at:
+  internal/auth/session.go  method Store.NewSession  cyclomatic 8 -> 14, crossed warn (10)
+  internal/auth/token.go    function parseToken      cyclomatic 12 -> 7, below warn (10)
+  internal/auth/hash.go     function digest          cyclomatic 12, added, at or over warn (10)
+complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5
 ```
 
 ## 8. Pull request comment
@@ -338,7 +347,7 @@ Determinism:
 
 Complexity:
 
-- Each mode matches hand-computed values on a fixture function per language, including closures, `else if` chains and logical operators.
+- Each mode matches hand-computed values on a fixture function per language, including closures, `else if` chains and logical operators. Every node kind of every role table occurs in the fixtures.
 - A language without a role table reports `unmeasured`, never 0.
 - Unchanged functions never appear. A function that crosses a threshold in either direction appears. `--all` lists every changed function.
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/scoutbin/review/internal/brief"
 	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
 	"github.com/scoutbin/review/internal/text"
 )
@@ -38,6 +39,7 @@ func DiffText(header string, c change.Change) string {
 			if sym.Status == change.SymbolRemoved {
 				b.WriteString("  lines " + strconv.Itoa(sym.Start) + "-" + strconv.Itoa(sym.End))
 			}
+			b.WriteString(cyclomaticNote(sym.Complexity))
 			b.WriteByte('\n')
 			writeLines(&b, "    ", sym.Lines)
 		}
@@ -98,7 +100,7 @@ func SummaryText(header string, c change.Change, all bool) string {
 	}
 	b.WriteString(testsLine(c.Tests()) + "\n")
 	if c.Analyzed {
-		b.WriteString("complexity: not available yet\n")
+		b.WriteString(complexityLine(c.Complexity()) + "\n")
 		if c.Unparsed > 0 {
 			b.WriteString("unparsed: " + count(c.Unparsed, "file") + ", shown as plain hunks in diff\n")
 		}
@@ -194,6 +196,82 @@ func apiLine(c change.Change) string {
 	return "api: " + strconv.Itoa(added) + " added, " + strconv.Itoa(removed) + " removed, " + strconv.Itoa(changed) + " signature changed"
 }
 
+func complexityLine(t change.ComplexityTotals) string {
+	var parts []string
+	if t.Functions > 0 {
+		parts = append(parts, count(t.Functions, "function")+" changed",
+			"cyclomatic +"+strconv.Itoa(t.Up)+" -"+strconv.Itoa(t.Down), "max nesting "+strconv.Itoa(t.MaxNesting))
+	} else {
+		parts = append(parts, "no functions changed")
+	}
+	if t.Unmeasured > 0 {
+		parts = append(parts, strconv.Itoa(t.Unmeasured)+" unmeasured")
+	}
+	return "complexity: " + strings.Join(parts, ", ")
+}
+
+// cyclomaticNote is the cyclomatic complexity of a function for its header in
+// the diff, when it changed.
+func cyclomaticNote(c *change.Complexity) string {
+	if c == nil || !c.Changed(complexity.Cyclomatic) || c.After == nil {
+		return ""
+	}
+	if c.Before == nil {
+		return "  cyclomatic " + strconv.Itoa(c.After.Cyclomatic)
+	}
+	return "  cyclomatic " + strconv.Itoa(c.Before.Cyclomatic) + " -> " + strconv.Itoa(c.After.Cyclomatic)
+}
+
+func writeComplexity(b *strings.Builder, c change.Change) {
+	t := c.Complexity()
+	b.WriteString("complexity: " + count(t.Functions+t.Unmeasured, "function") + " changed (")
+	for i, mode := range complexity.Modes {
+		th := complexity.Thresholds[mode]
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(string(mode) + " warn " + strconv.Itoa(th.Warn) + ", max " + strconv.Itoa(th.Max))
+	}
+	b.WriteString(")\n")
+	for _, f := range c.Files {
+		for _, s := range f.Symbols {
+			if s.Complexity == nil {
+				continue
+			}
+			b.WriteString("  " + s.Status + " " + s.Kind + " " + text.Escape(f.Path) + ":" + strconv.Itoa(s.Start) + " " +
+				text.Escape(s.Label()) + "  " + measures(*s.Complexity) + "\n")
+		}
+	}
+}
+
+// measures lists both modes of a function, before and after.
+func measures(c change.Complexity) string {
+	if c.Unmeasured {
+		return "unmeasured"
+	}
+	var parts []string
+	for _, mode := range complexity.Modes {
+		part := string(mode) + " "
+		switch {
+		case c.Before == nil:
+			part += strconv.Itoa(c.After.Value(mode))
+		case c.After == nil:
+			part += strconv.Itoa(c.Before.Value(mode))
+		default:
+			part += strconv.Itoa(c.Before.Value(mode)) + " -> " + strconv.Itoa(c.After.Value(mode))
+		}
+		parts = append(parts, part)
+	}
+	out := strings.Join(parts, ", ")
+	switch {
+	case c.Before == nil:
+		out += " (added)"
+	case c.After == nil:
+		out += " (removed)"
+	}
+	return out
+}
+
 func testsLine(t change.Tests) string {
 	switch {
 	case t.Alongside:
@@ -227,6 +305,7 @@ func writeAll(b *strings.Builder, c change.Change) {
 	if c.Analyzed {
 		writeSymbols(b, c)
 		writeAPI(b, c)
+		writeComplexity(b, c)
 	}
 }
 

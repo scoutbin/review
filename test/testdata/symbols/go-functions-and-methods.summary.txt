@@ -11,3 +11,11 @@ api changes: 4
   changed function a.go:9 Sig(a int, b int) (was (a int))
   added function a.go:13 Add()
   added method a.go:21 Store.Put(id string)
+complexity: 7 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
+  removed function a.go:5 Gone()  cyclomatic 1, nesting 0 (removed)
+  modified function a.go:5 Edit(x int) int  cyclomatic 1 -> 1, nesting 0 -> 0
+  modified function a.go:9 Sig(a int, b int)  cyclomatic 1 -> 1, nesting 0 -> 0
+  modified function a.go:11 hidden(a, b int)  cyclomatic 1 -> 1, nesting 0 -> 0
+  added function a.go:13 Add()  cyclomatic 1, nesting 0 (added)
+  modified method a.go:17 Store.Get(id string) string  cyclomatic 1 -> 1, nesting 0 -> 0
+  added method a.go:21 Store.Put(id string)  cyclomatic 1, nesting 0 (added)

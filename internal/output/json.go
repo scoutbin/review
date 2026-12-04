@@ -7,6 +7,7 @@ import (
 
 	"github.com/scoutbin/review/internal/brief"
 	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
 )
 
@@ -108,6 +109,7 @@ type summaryResults struct {
 	// Symbols and API are absent for a patch, which has no sources.
 	Symbols     *symbolSummary `json:"symbols,omitempty"`
 	API         *[]apiChange   `json:"api,omitempty"`
+	Complexity  *complexityDoc `json:"complexity,omitempty"`
 	Totals      totals         `json:"totals"`
 	Tests       change.Tests   `json:"tests"`
 	LookAt      []lookAt       `json:"lookAt"`
@@ -153,6 +155,31 @@ type apiChange struct {
 	Line         int    `json:"line"`
 }
 
+type complexityDoc struct {
+	Thresholds map[complexity.Mode]complexity.Threshold `json:"thresholds"`
+	Functions  []complexityEntry                        `json:"functions"`
+}
+
+type complexityEntry struct {
+	Path       string `json:"path"`
+	Status     string `json:"status"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Container  string `json:"container"`
+	Line       int    `json:"line"`
+	Unmeasured bool   `json:"unmeasured"`
+	// Cyclomatic and Nesting are absent for a function that is unmeasured.
+	Cyclomatic *beforeAfter `json:"cyclomatic,omitempty"`
+	Nesting    *beforeAfter `json:"nesting,omitempty"`
+}
+
+// beforeAfter is a value on each side of the change. A side that does not have
+// the function is absent.
+type beforeAfter struct {
+	Before *int `json:"before,omitempty"`
+	After  *int `json:"after,omitempty"`
+}
+
 type summaryFile struct {
 	Path    string       `json:"path"`
 	OldPath string       `json:"oldPath,omitempty"`
@@ -170,7 +197,7 @@ type totals struct {
 // Facts that a call cannot give are listed in unavailable.
 var (
 	patchUnavailable = []string{"symbols", "complexity", "api"}
-	rangeUnavailable = []string{"complexity"}
+	rangeUnavailable = []string{}
 )
 
 // DiffJSON is the document of the diff command.
@@ -219,7 +246,7 @@ func SummaryJSON(src any, c change.Change) []byte {
 	facts := brief.Patch(c)
 	if c.Analyzed {
 		r.Unavailable = rangeUnavailable
-		r.Symbols, r.API = symbolsJSON(c), apiJSON(c)
+		r.Symbols, r.API, r.Complexity = symbolsJSON(c), apiJSON(c), complexityJSON(c)
 		facts = brief.Range(c)
 	}
 	for _, f := range facts {
@@ -243,6 +270,37 @@ func symbolsJSON(c change.Change) *symbolSummary {
 		}
 	}
 	return out
+}
+
+func complexityJSON(c change.Change) *complexityDoc {
+	out := &complexityDoc{Thresholds: complexity.Thresholds, Functions: []complexityEntry{}}
+	for _, f := range c.Files {
+		for _, s := range f.Symbols {
+			x := s.Complexity
+			if x == nil {
+				continue
+			}
+			e := complexityEntry{Path: f.Path, Status: s.Status, Kind: s.Kind, Name: s.Name, Container: s.Container, Line: s.Start, Unmeasured: x.Unmeasured}
+			if !x.Unmeasured {
+				e.Cyclomatic, e.Nesting = sides(x, complexity.Cyclomatic), sides(x, complexity.Nesting)
+			}
+			out.Functions = append(out.Functions, e)
+		}
+	}
+	return out
+}
+
+func sides(x *change.Complexity, mode complexity.Mode) *beforeAfter {
+	var v beforeAfter
+	if x.Before != nil {
+		n := x.Before.Value(mode)
+		v.Before = &n
+	}
+	if x.After != nil {
+		n := x.After.Value(mode)
+		v.After = &n
+	}
+	return &v
 }
 
 func apiJSON(c change.Change) *[]apiChange {

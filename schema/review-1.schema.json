@@ -64,6 +64,16 @@
         "text": { "type": "string" }
       }
     },
+    "threshold": {
+      "type": "object",
+      "required": ["warn", "max"],
+      "properties": { "warn": { "type": "integer" }, "max": { "type": "integer" } }
+    },
+    "beforeAfter": {
+      "type": "object",
+      "description": "The value before and after the change. A side without the function is absent.",
+      "properties": { "before": { "type": "integer", "minimum": 0 }, "after": { "type": "integer", "minimum": 0 } }
+    },
     "symbolStatus": { "enum": ["added", "removed", "modified"] },
     "diffDocument": {
       "type": "object",
@@ -188,7 +198,7 @@
                 "type": "object",
                 "required": ["fact", "path", "detail"],
                 "properties": {
-                  "fact": { "enum": ["api-removed", "api-changed", "api-added", "untested", "unparsed", "large-function", "large-file"] },
+                  "fact": { "enum": ["api-removed", "api-changed", "api-added", "complexity", "untested", "unparsed", "large-function", "large-file"] },
                   "path": { "type": "string", "description": "A file, or a directory ending in a slash." },
                   "line": { "type": "integer" },
                   "symbol": { "type": "string" },
@@ -244,6 +254,44 @@
                   "signature": { "type": "string" },
                   "oldSignature": { "type": "string" },
                   "line": { "type": "integer" }
+                }
+              }
+            },
+            "complexity": {
+              "type": "object",
+              "description": "The functions that changed, with their complexity before and after. Absent for a patch.",
+              "required": ["thresholds", "functions"],
+              "properties": {
+                "thresholds": {
+                  "type": "object",
+                  "description": "Per mode, the value from which a function reaches the level warn and the level max.",
+                  "required": ["cyclomatic", "nesting"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "cyclomatic": { "$ref": "#/$defs/threshold" },
+                    "nesting": { "$ref": "#/$defs/threshold" }
+                  }
+                },
+                "functions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["path", "status", "kind", "name", "container", "line", "unmeasured"],
+                    "properties": {
+                      "path": { "type": "string" },
+                      "status": { "$ref": "#/$defs/symbolStatus" },
+                      "kind": { "type": "string" },
+                      "name": { "type": "string" },
+                      "container": { "type": "string" },
+                      "line": { "type": "integer" },
+                      "unmeasured": {
+                        "type": "boolean",
+                        "description": "True when the language has no table or a side could not be read exactly. The modes are then absent, never zero."
+                      },
+                      "cyclomatic": { "$ref": "#/$defs/beforeAfter" },
+                      "nesting": { "$ref": "#/$defs/beforeAfter" }
+                    }
+                  }
                 }
               }
             },

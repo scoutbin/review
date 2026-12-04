@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/git"
 	"github.com/scoutbin/review/internal/patch"
 	"github.com/scoutbin/syntax/engine"
@@ -76,9 +78,8 @@ func inspect(ctx context.Context, eng *engine.Engine, src *git.Sources, f change
 	if err == nil {
 		var head side
 		if head, err = parse(ctx, eng, f.Path, src.Head, f.File); err == nil {
-			// base and head keep the sources and languages that a measure over the
-			// syntax tree reads next.
 			res := Compare(f.Path, base.File.Symbols, head.File.Symbols, f.Hunks)
+			measure(ctx, eng, [2]side{base, head}, &res)
 			f.Parsed, f.Symbols, f.Outside, f.API = true, res.Symbols, res.Outside, res.API
 		}
 	}
@@ -86,6 +87,53 @@ func inspect(ctx context.Context, eng *engine.Engine, src *git.Sources, f change
 		return f, nil
 	}
 	return f, err
+}
+
+// measure sets the complexity of the callable symbols of res. A side is parsed
+// again for its syntax tree, only when a changed callable symbol stands in it
+// and its language has a table.
+func measure(ctx context.Context, eng *engine.Engine, sides [2]side, res *Result) {
+	var of [2][]complexity.Result
+	for s, sd := range sides {
+		need := slices.ContainsFunc(res.Refs, func(r [2]int) bool {
+			return r[s] >= 0 && sd.File.Symbols[r[s]].Kind.Callable()
+		})
+		if !need || !complexity.Supported(sd.Lang.ID) {
+			continue
+		}
+		if nodes, err := eng.Nodes(ctx, sd.Lang, sd.Src); err == nil {
+			of[s] = complexity.Of(sd.Lang.ID, sd.Src, nodes, sd.File.Symbols)
+		}
+	}
+	for i, r := range res.Refs {
+		ref := r[0]
+		if ref < 0 {
+			ref = r[1]
+		}
+		side := sides[0]
+		if r[0] < 0 {
+			side = sides[1]
+		}
+		if !side.File.Symbols[ref].Kind.Callable() {
+			continue
+		}
+		var m [2]*complexity.Measure
+		c := &change.Complexity{}
+		for s := range m {
+			switch {
+			case r[s] < 0:
+			case of[s] == nil || !of[s][r[s]].OK:
+				c.Unmeasured = true
+			default:
+				v := of[s][r[s]].Measure
+				m[s] = &v
+			}
+		}
+		if !c.Unmeasured {
+			c.Before, c.After = m[0], m[1]
+		}
+		res.Symbols[i].Complexity = c
+	}
 }
 
 // parse reads one side of a file with read and extracts its symbols. A side

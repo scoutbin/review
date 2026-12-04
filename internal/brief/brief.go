@@ -5,18 +5,19 @@ package brief
 
 import (
 	"cmp"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
 	"github.com/scoutbin/syntax/lang"
 )
 
-// Kind is the type of a fact. The ranks leave room between kinds, and
-// Complexity is where the complexity facts rank once they exist.
+// Kind is the type of a fact. The ranks leave room between kinds.
 type Kind string
 
 // Kinds of fact, from the one a reviewer reads first.
@@ -61,6 +62,11 @@ func Range(c change.Change) []Fact {
 		for _, a := range f.API {
 			facts = append(facts, apiFact(a))
 		}
+		for _, sym := range f.Symbols {
+			if fact, ok := complexityFact(f.Path, sym); ok {
+				facts = append(facts, fact)
+			}
+		}
 		if c.Analyzed && !f.Parsed && f.Added+f.Removed > 0 {
 			facts = append(facts, Fact{Kind: Unparsed, Path: f.Path, Size: f.Added + f.Removed,
 				Detail: lines(f.Added+f.Removed) + " changed, not parsed"})
@@ -72,7 +78,8 @@ func Range(c change.Change) []Fact {
 
 // Patch returns the ranked facts of a patch, which has no sources: packages
 // without a changed test, the functions git names in the hunk headers with the
-// most changed lines, and the files with the most.
+// most changed lines, and the files with the most. A file that already shows
+// through one of those functions is not listed again.
 func Patch(c change.Change) []Fact {
 	facts := untested(c)
 	var files, funcs []Fact
@@ -97,10 +104,16 @@ func Patch(c change.Change) []Fact {
 		funcs = append(funcs, Fact{Kind: LargeFunction, Path: k.path, Symbol: k.fn, Size: n,
 			Detail: lines(n) + " changed"})
 	}
-	for _, group := range [][]Fact{files, funcs} {
-		group = sorted(group)
-		facts = append(facts, group[:min(len(group), maxLargest)]...)
+	funcs = sorted(funcs)
+	funcs = funcs[:min(len(funcs), maxLargest)]
+	shown := map[string]bool{}
+	for _, f := range funcs {
+		shown[f.Path] = true
 	}
+	files = slices.DeleteFunc(files, func(f Fact) bool { return shown[f.Path] })
+	files = sorted(files)
+	facts = append(facts, files[:min(len(files), maxLargest)]...)
+	facts = append(facts, funcs...)
 	return sorted(facts)
 }
 
@@ -116,6 +129,48 @@ func apiFact(a change.API) Fact {
 	}
 	return f
 }
+
+// complexityFact is the fact of a function whose complexity crossed a
+// threshold level in either direction, or of an added function that stands at
+// or over one. A function is one fact, with a clause for each mode.
+func complexityFact(file string, s change.Symbol) (Fact, bool) {
+	c := s.Complexity
+	if c == nil || c.Unmeasured || c.After == nil {
+		return Fact{}, false
+	}
+	var clauses []string
+	size := 0
+	for _, mode := range complexity.Modes {
+		t := complexity.Thresholds[mode]
+		after := c.After.Value(mode)
+		la := complexity.LevelOf(mode, after)
+		if c.Before == nil {
+			if la > complexity.Below {
+				clauses = append(clauses, fmt.Sprintf("%s %d, added, at or over %s (%d)", mode, after, la, t.At(la)))
+				size = max(size, after)
+			}
+			continue
+		}
+		before := c.Before.Value(mode)
+		lb := complexity.LevelOf(mode, before)
+		switch {
+		case la > lb:
+			clauses = append(clauses, fmt.Sprintf("%s %d -> %d, crossed %s (%d)", mode, before, after, la, t.At(la)))
+		case la < lb:
+			clauses = append(clauses, fmt.Sprintf("%s %d -> %d, below %s (%d)", mode, before, after, la+1, t.At(la+1)))
+		default:
+			continue
+		}
+		size = max(size, abs(after-before))
+	}
+	if len(clauses) == 0 {
+		return Fact{}, false
+	}
+	return Fact{Kind: Complexity, Path: file, Line: s.Start, Symbol: s.Kind + " " + qualified(s.Container, s.Name),
+		Detail: strings.Join(clauses, "; "), Size: size}, true
+}
+
+func abs(n int) int { return max(n, -n) }
 
 func qualified(container, name string) string {
 	if container == "" {
@@ -155,7 +210,7 @@ func untested(c change.Change) []Fact {
 func sorted(facts []Fact) []Fact {
 	slices.SortFunc(facts, func(a, b Fact) int {
 		return cmp.Or(cmp.Compare(rank[a.Kind], rank[b.Kind]), cmp.Compare(b.Size, a.Size),
-			cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Symbol, b.Symbol))
+			cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Symbol, b.Symbol), cmp.Compare(a.Detail, b.Detail))
 	})
 	return facts
 }

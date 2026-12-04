@@ -1,3 +1,5 @@
 symbols: 1 changed (added 0, modified 1, removed 0; function 1)
   modified function a.go:3 Good() int
 api changes: 0
+complexity: 1 function changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
+  modified function a.go:3 Good() int  cyclomatic 1 -> 1, nesting 0 -> 0

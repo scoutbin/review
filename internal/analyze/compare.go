@@ -12,6 +12,9 @@ import (
 // Result is what a file's change reduces to once its symbols are known.
 type Result struct {
 	Symbols []change.Symbol
+	// Refs holds, for each symbol, its index in the base and in the head
+	// symbols, or -1 for the side that does not have it.
+	Refs    [][2]int
 	Outside []patch.Hunk
 	API     []change.API
 }
@@ -66,6 +69,7 @@ func Compare(file string, base, head []symbols.Symbol, hunks []patch.Hunk) Resul
 	for _, e := range ents {
 		if s, ok := changed(e, base, head); ok {
 			res.Symbols = append(res.Symbols, s)
+			res.Refs = append(res.Refs, [2]int{e.base, e.head})
 			if !change.IsTest(file) {
 				res.API = append(res.API, apiOf(file, e, base, head)...)
 			}

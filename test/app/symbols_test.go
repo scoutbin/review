@@ -309,8 +309,8 @@ func TestSymbolsJSON(t *testing.T) {
 	if len(s.API) != 4 || s.API[1].Name != "Sig" || s.API[1].Status != "changed" || s.API[1].OldSignature != "(a int)" {
 		t.Errorf("api %+v", s.API)
 	}
-	if !slices.Equal(s.Unavailable, []string{"complexity"}) {
-		t.Errorf("unavailable %v, want complexity", s.Unavailable)
+	if len(s.Unavailable) != 0 {
+		t.Errorf("unavailable %v, want none", s.Unavailable)
 	}
 }
 

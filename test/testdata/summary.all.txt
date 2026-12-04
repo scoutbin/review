@@ -5,7 +5,6 @@ look at:
   scripts/                       code changed, no test changed
   internal/auth/session.go       func (s *Store) NewSession(user string) (*Session, error) {  5 lines changed
   internal/auth/session.go       func parseToken(raw string) (string, bool) {                 3 lines changed
-  internal/auth/session.go       8 lines changed
   internal/auth/session_test.go  3 lines changed
 tests: 1 test file changed alongside 4 other files
 note: symbols, API and complexity need a git range

@@ -1,6 +1,9 @@
 package change
 
-import "github.com/scoutbin/review/internal/patch"
+import (
+	"github.com/scoutbin/review/internal/complexity"
+	"github.com/scoutbin/review/internal/patch"
+)
 
 // Status of a changed symbol.
 const (
@@ -28,6 +31,39 @@ type Symbol struct {
 	Start    int
 	End      int
 	Lines    []patch.Line
+	// Complexity is set for a function or a method. It has the measure of each
+	// side that has the symbol, or Unmeasured and no measure at all.
+	Complexity *Complexity
+}
+
+// Complexity is the measure of a function before and after a change. Before is
+// nil for an added function and After for a removed one. A function that could
+// not be measured, on any side, has neither and is Unmeasured, never zero.
+type Complexity struct {
+	Before, After *complexity.Measure
+	Unmeasured    bool
+}
+
+// Changed reports whether the measure differs in the mode.
+func (c Complexity) Changed(mode complexity.Mode) bool {
+	if c.Unmeasured {
+		return false
+	}
+	switch {
+	case c.Before == nil:
+		return c.After.Value(mode) > baseline(mode)
+	case c.After == nil:
+		return true
+	}
+	return c.Before.Value(mode) != c.After.Value(mode)
+}
+
+// baseline is the value of a function with no decision in it.
+func baseline(mode complexity.Mode) int {
+	if mode == complexity.Cyclomatic {
+		return 1
+	}
+	return 0
 }
 
 // API is an exported symbol that was added, removed or changed its signature.

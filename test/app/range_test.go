@@ -139,7 +139,7 @@ look at:
   gen/keep.txt  2 lines changed, not parsed
 api: no changes
 tests: no test file changed (4 other files)
-complexity: not available yet
+complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
 modified:
@@ -152,6 +152,7 @@ renamed:
   old/name.txt -> old/renamed.txt
 symbols: 0 changed
 api changes: 0
+complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
 `},
 		{"three dots start at the merge base", []string{"summary", "--all", "main...feature"}, 0, `review <base>..<feature>
 3 files, 0 symbols changed (0 added, 0 removed, 0 modified), skipped: 1 generated, 1 vendored, 1 large
@@ -160,7 +161,7 @@ look at:
   gen/keep.txt  2 lines changed, not parsed
 api: no changes
 tests: no test file changed (3 other files)
-complexity: not available yet
+complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
 modified:
@@ -171,6 +172,7 @@ renamed:
   old/name.txt -> old/renamed.txt
 symbols: 0 changed
 api changes: 0
+complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
 `},
 		{"no range reads from the merge base to the working tree", []string{"summary"}, 0, `review <base>..working tree (base <base>, head <feature> + uncommitted)
 7 files, 1 symbol changed (1 added, 0 removed, 0 modified), skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary, 2 large
@@ -181,7 +183,7 @@ look at:
   u.txt         2 lines changed, not parsed
 api: 1 added, 0 removed, 0 signature changed
 tests: no test file changed (7 other files)
-complexity: not available yet
+complexity: 1 function changed, cyclomatic +1 -0, max nesting 0
 unparsed: 2 files, shown as plain hunks in diff
 next: review diff for the changed lines
 `},
