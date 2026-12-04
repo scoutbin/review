@@ -6,6 +6,7 @@ import (
 
 	"github.com/scoutbin/review/internal/brief"
 	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
 )
 
@@ -121,5 +122,108 @@ func TestPatchFacts(t *testing.T) {
 	}
 	if got[1].Detail != "7 lines changed" {
 		t.Errorf("function detail = %q", got[1].Detail)
+	}
+}
+
+func measure(cyclomatic, nesting int) *complexity.Measure {
+	return &complexity.Measure{Cyclomatic: cyclomatic, Nesting: nesting}
+}
+
+func fn(name string, line int, c change.Complexity) change.Symbol {
+	return change.Symbol{Status: change.SymbolModified, Kind: "function", Name: name, Start: line, Complexity: &c}
+}
+
+func complexityFacts(syms ...change.Symbol) []brief.Fact {
+	f := file("a/a.go", patch.Modified, 1)
+	f.Symbols = syms
+	var out []brief.Fact
+	for _, fact := range brief.Range(change.Change{Analyzed: true, Files: []change.File{f}}) {
+		if fact.Kind == brief.Complexity {
+			out = append(out, fact)
+		}
+	}
+	return out
+}
+
+func TestComplexityFactRule(t *testing.T) {
+	testcases := []struct {
+		name string
+		c    change.Complexity
+		want string
+	}{
+		{"crossing warn", change.Complexity{Before: measure(8, 1), After: measure(12, 1)}, "cyclomatic 8 -> 12, crossed warn (10)"},
+		{"crossing max", change.Complexity{Before: measure(18, 1), After: measure(21, 1)}, "cyclomatic 18 -> 21, crossed max (20)"},
+		{"growth while over max", change.Complexity{Before: measure(21, 1), After: measure(30, 1)}, "cyclomatic 21 -> 30, over max (20)"},
+		{"growth while over warn", change.Complexity{Before: measure(10, 1), After: measure(12, 1)}, "cyclomatic 10 -> 12, over warn (10)"},
+		{"nesting growth while over warn", change.Complexity{Before: measure(3, 4), After: measure(3, 5)}, "nesting 4 -> 5, over warn (4)"},
+		{"nesting only crossing", change.Complexity{Before: measure(3, 3), After: measure(3, 4)}, "nesting 3 -> 4, crossed warn (4)"},
+		{"growth below warn", change.Complexity{Before: measure(3, 1), After: measure(9, 3)}, ""},
+		{"drop within a level", change.Complexity{Before: measure(30, 1), After: measure(25, 1)}, ""},
+		{"drop below a level", change.Complexity{Before: measure(14, 1), After: measure(8, 1)}, "cyclomatic 14 -> 8, below warn (10)"},
+		{"new function over warn", change.Complexity{After: measure(12, 1)}, "cyclomatic 12, added, at or over warn (10)"},
+		{"new function below warn", change.Complexity{After: measure(9, 3)}, ""},
+		{"unmeasured", change.Complexity{Unmeasured: true}, ""},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ""
+			if facts := complexityFacts(fn("F", 1, tc.c)); len(facts) == 1 {
+				got = facts[0].Detail
+			} else if len(facts) > 1 {
+				t.Fatalf("facts = %+v", facts)
+			}
+			if got != tc.want {
+				t.Errorf("detail = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestComplexityFactsRankAgainstAPIFacts(t *testing.T) {
+	var apis []change.API
+	for i := range 12 {
+		apis = append(apis, change.API{Status: change.SymbolAdded, Kind: "function", Name: "Added" + string(rune('A'+i)), Line: i + 1})
+	}
+	f := file("a/a.go", patch.Modified, 1, apis...)
+	f.Symbols = []change.Symbol{
+		fn("warnHigh", 90, change.Complexity{Before: measure(11, 1), After: measure(15, 1)}),
+		fn("warnLow", 80, change.Complexity{Before: measure(8, 1), After: measure(12, 1)}),
+		fn("maxLow", 70, change.Complexity{Before: measure(20, 1), After: measure(21, 1)}),
+		fn("maxHigh", 95, change.Complexity{Before: measure(21, 1), After: measure(30, 1)}),
+		fn("maxTie", 60, change.Complexity{Before: measure(21, 1), After: measure(22, 1)}),
+	}
+	var got []string
+	for _, fact := range brief.Range(change.Change{Analyzed: true, Files: []change.File{f}}) {
+		got = append(got, string(fact.Kind)+" "+fact.Symbol)
+	}
+	want := []string{
+		"complexity function maxHigh",
+		"complexity function maxTie",
+		"complexity function maxLow",
+		"api-added function AddedA",
+	}
+	if !slices.Equal(got[:4], want) {
+		t.Errorf("first facts:\n%q\nwant:\n%q", got[:4], want)
+	}
+	if got[4+11] != "complexity function warnHigh" || got[4+12] != "complexity function warnLow" {
+		t.Errorf("warn facts after the API facts: %q", got[4:])
+	}
+}
+
+func TestComplexityFactsOrderByValueThenPathThenLine(t *testing.T) {
+	over := change.Complexity{Before: measure(21, 1), After: measure(25, 1)}
+	a := file("a/a.go", patch.Modified, 1)
+	a.Symbols = []change.Symbol{fn("late", 40, over), fn("early", 10, over)}
+	b := file("b/b.go", patch.Modified, 1)
+	b.Symbols = []change.Symbol{fn("same", 5, over), fn("big", 50, change.Complexity{Before: measure(21, 1), After: measure(28, 1)})}
+	var got []string
+	for _, fact := range brief.Range(change.Change{Analyzed: true, Files: []change.File{b, a}}) {
+		if fact.Kind == brief.Complexity {
+			got = append(got, fact.Symbol)
+		}
+	}
+	want := []string{"function big", "function early", "function late", "function same"}
+	if !slices.Equal(got, want) {
+		t.Errorf("order = %q, want %q", got, want)
 	}
 }

@@ -34,15 +34,33 @@ const (
 )
 
 var rank = map[Kind]int{
-	Untracked: 5, APIRemoved: 10, APIChanged: 20, APIAdded: 30, Complexity: 40,
+	Untracked: 5, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
 	Untested: 50, Unparsed: 60, LargeFunction: 70, LargeFile: 80,
+}
+
+// Complexity facts rank on both sides of the added API: a function at or over
+// max before it, any other after it.
+const (
+	rankComplexityMax  = 25
+	rankComplexityWarn = 40
+)
+
+func rankOf(f Fact) int {
+	if f.Kind != Complexity {
+		return rank[f.Kind]
+	}
+	if f.Level == complexity.Max {
+		return rankComplexityMax
+	}
+	return rankComplexityWarn
 }
 
 // maxLargest bounds the largest files and the largest functions of a patch.
 const maxLargest = 5
 
 // Fact is one thing to look at. Line and Symbol are empty when the fact has no
-// single place. Size orders the facts of a kind that is ranked by it.
+// single place. Size orders the facts of a kind that is ranked by it. Level is
+// the highest level a complexity fact stands at after the change.
 type Fact struct {
 	Kind   Kind
 	Path   string
@@ -50,6 +68,7 @@ type Fact struct {
 	Symbol string
 	Detail string
 	Size   int
+	Level  complexity.Level
 }
 
 // Range returns the ranked facts of a change read from a repository. Files
@@ -134,47 +153,51 @@ func apiFact(a change.API) Fact {
 	return f
 }
 
-// complexityFact is the fact of a function whose complexity crossed a
-// threshold level in either direction, or of an added function that stands at
-// or over one. A function is one fact, with a clause for each mode.
+// complexityFact is the fact of a changed function that stands at or over warn
+// after the change and crossed a level or grew in a mode, or of one that fell
+// below a level. An added function at or over warn counts as grown. A function
+// is one fact, with a clause for each mode. Size is the value after the change
+// in the mode that stands highest.
 func complexityFact(file string, s change.Symbol) (Fact, bool) {
 	c := s.Complexity
 	if c == nil || c.Unmeasured || c.After == nil {
 		return Fact{}, false
 	}
 	var clauses []string
-	size := 0
+	level, size := complexity.Below, 0
 	for _, mode := range complexity.Modes {
 		t := complexity.Thresholds[mode]
 		after := c.After.Value(mode)
 		la := complexity.LevelOf(mode, after)
 		if c.Before == nil {
-			if la > complexity.Below {
-				clauses = append(clauses, fmt.Sprintf("%s %d, added, at or over %s (%d)", mode, after, la, t.At(la)))
-				size = max(size, after)
+			if la == complexity.Below {
+				continue
 			}
-			continue
+			clauses = append(clauses, fmt.Sprintf("%s %d, added, at or over %s (%d)", mode, after, la, t.At(la)))
+		} else {
+			before := c.Before.Value(mode)
+			lb := complexity.LevelOf(mode, before)
+			switch {
+			case la > lb:
+				clauses = append(clauses, fmt.Sprintf("%s %d -> %d, crossed %s (%d)", mode, before, after, la, t.At(la)))
+			case la < lb:
+				clauses = append(clauses, fmt.Sprintf("%s %d -> %d, below %s (%d)", mode, before, after, la+1, t.At(la+1)))
+			case la > complexity.Below && after > before:
+				clauses = append(clauses, fmt.Sprintf("%s %d -> %d, over %s (%d)", mode, before, after, la, t.At(la)))
+			default:
+				continue
+			}
 		}
-		before := c.Before.Value(mode)
-		lb := complexity.LevelOf(mode, before)
-		switch {
-		case la > lb:
-			clauses = append(clauses, fmt.Sprintf("%s %d -> %d, crossed %s (%d)", mode, before, after, la, t.At(la)))
-		case la < lb:
-			clauses = append(clauses, fmt.Sprintf("%s %d -> %d, below %s (%d)", mode, before, after, la+1, t.At(la+1)))
-		default:
-			continue
+		if la > level || la == level && after > size {
+			level, size = la, after
 		}
-		size = max(size, abs(after-before))
 	}
 	if len(clauses) == 0 {
 		return Fact{}, false
 	}
 	return Fact{Kind: Complexity, Path: file, Line: s.Start, Symbol: s.Kind + " " + qualified(s.Container, s.Name),
-		Detail: strings.Join(clauses, "; "), Size: size}, true
+		Detail: strings.Join(clauses, "; "), Size: size, Level: level}, true
 }
-
-func abs(n int) int { return max(n, -n) }
 
 func qualified(container, name string) string {
 	if container == "" {
@@ -213,7 +236,7 @@ func untested(c change.Change) []Fact {
 
 func sorted(facts []Fact) []Fact {
 	slices.SortFunc(facts, func(a, b Fact) int {
-		return cmp.Or(cmp.Compare(rank[a.Kind], rank[b.Kind]), cmp.Compare(b.Size, a.Size),
+		return cmp.Or(cmp.Compare(rankOf(a), rankOf(b)), cmp.Compare(b.Size, a.Size),
 			cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Symbol, b.Symbol), cmp.Compare(a.Detail, b.Detail))
 	})
 	return facts

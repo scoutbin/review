@@ -48,7 +48,10 @@ func TestComplexityCrossingsInTheBrief(t *testing.T) {
 		{"nesting up over warn", nested("F", 3), nested("F", 4), "function F  nesting 3 -> 4, crossed warn (4)", "complexity: 1 function changed, cyclomatic +1 -0, max nesting 4"},
 		{"both modes in one fact", nested("F", 3), nested("F", 11), "function F  cyclomatic 4 -> 12, crossed warn (10); nesting 3 -> 11, crossed max (6)", ""},
 		{"an added function at warn", "", ifs("F", 9), "function F  cyclomatic 10, added, at or over warn (10)", "complexity: 1 function changed, cyclomatic +10 -0, max nesting 1"},
-		{"a change inside a level", ifs("F", 11), ifs("F", 12), "", "complexity: 1 function changed, cyclomatic +1 -0, max nesting 1"},
+		{"growth inside a level over warn", ifs("F", 11), ifs("F", 12), "function F  cyclomatic 12 -> 13, over warn (10)", "complexity: 1 function changed, cyclomatic +1 -0, max nesting 1"},
+		{"growth inside a level below warn", ifs("F", 3), ifs("F", 5), "", "complexity: 1 function changed, cyclomatic +2 -0, max nesting 1"},
+		{"growth inside max", ifs("F", 21), ifs("F", 29), "function F  cyclomatic 22 -> 30, over max (20)", "complexity: 1 function changed, cyclomatic +8 -0, max nesting 1"},
+		{"a drop inside a level", ifs("F", 29), ifs("F", 24), "", "complexity: 1 function changed, cyclomatic +0 -5, max nesting 1"},
 		{"an added function below warn", "", ifs("F", 8), "", "complexity: 1 function changed, cyclomatic +9 -0, max nesting 1"},
 	}
 	for _, tc := range testcases {
