@@ -35,7 +35,14 @@ func TestDocCommentBelongsToItsSymbol(t *testing.T) {
 			file: "a.go",
 			base: "package a\n\nfunc A() {}\n\n// F does x.\nfunc F() {}\n",
 			head: "package a\n\nfunc A() {}\n",
-			want: "@@ -3,2 +3 @@ package a\n func A() {}\n-\nremoved function F()  lines 6-6\n",
+			want: "@@ -3,2 +3 @@ package a\n func A() {}\n-\nremoved function F()  lines 5-6\n",
+		},
+		{
+			name: "go two-line doc of a removed function",
+			file: "a.go",
+			base: "package a\n\nfunc A() {}\n\n// F does x.\n// More.\nfunc F() {}\n\nfunc B() {}\n",
+			head: "package a\n\nfunc A() {}\n\nfunc B() {}\n",
+			want: "@@ -8,2 +5 @@ func A() {}\n-\n func B() {}\nremoved function F()  lines 5-7\n",
 		},
 		{
 			name: "go comment after a blank line stays outside",
@@ -62,7 +69,9 @@ func TestDocCommentBelongsToItsSymbol(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := commitPair(t, map[string]string{tc.file: tc.base}, map[string]string{tc.file: tc.head}, nil, nil)
-			got := fromFile(r.run(t, "diff", "HEAD~1..HEAD").stdout, tc.file)
+			out := r.run(t, "diff", "HEAD~1..HEAD").stdout
+			checkHunks(t, out, map[string]string{tc.file: tc.base}, map[string]string{tc.file: tc.head}, nil)
+			got := fromFile(out, tc.file)
 			if want := tc.file + " (modified)\n" + tc.want; got != want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}

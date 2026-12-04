@@ -224,7 +224,9 @@ func TestSymbolsOfRange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := commitPair(t, tc.base, tc.head, tc.moves, tc.removed)
 			slug := strings.ReplaceAll(tc.name, " ", "-")
-			diff := body(r.run(t, "diff", "HEAD~1..HEAD").stdout)
+			out := r.run(t, "diff", "HEAD~1..HEAD").stdout
+			checkHunks(t, out, tc.base, tc.head, tc.moves)
+			diff := body(out)
 			summary := facts(r.run(t, "summary", "--all", "HEAD~1..HEAD").stdout)
 			for name, got := range map[string]string{slug + ".diff.txt": diff, slug + ".summary.txt": summary} {
 				if want := testdata(t, "symbols/"+name); got != want {

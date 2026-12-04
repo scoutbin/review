@@ -55,7 +55,8 @@ func Compare(file, langID string, baseSide, headSide side, hunks []patch.Hunk) R
 	var res Result
 	for _, h := range hunks {
 		out := patch.Hunk{OldStart: h.OldStart, NewStart: h.NewStart, Context: h.Context}
-		for _, l := range h.Lines {
+		taken := map[int]int{}
+		for n, l := range h.Lines {
 			syms, from, of := base, docs, ofBase
 			if l.Added {
 				syms, from, of = head, docsHead, ofHead
@@ -66,6 +67,10 @@ func Compare(file, langID string, baseSide, headSide side, hunks []patch.Hunk) R
 				continue
 			}
 			e := &ents[of[i]]
+			if at, ok := taken[of[i]]; !ok || at != n-1 {
+				l.Start = true
+			}
+			taken[of[i]] = n
 			e.changed = true
 			e.lines = append(e.lines, l)
 		}
@@ -75,7 +80,7 @@ func Compare(file, langID string, baseSide, headSide side, hunks []patch.Hunk) R
 	}
 	slices.SortFunc(ents, func(a, b entity) int { return slices.Compare(a.pos[:], b.pos[:]) })
 	for _, e := range ents {
-		if s, ok := changed(e, base, head); ok {
+		if s, ok := changed(e, base, head, docs); ok {
 			res.Symbols = append(res.Symbols, s)
 			res.Refs = append(res.Refs, [2]int{e.base, e.head})
 			if !change.IsTest(file) {
@@ -146,11 +151,14 @@ func kindName(s symbols.Symbol) string {
 }
 
 // changed returns the symbol an entity stands for, when it changed. A removed
-// symbol is described by the base and has no lines.
-func changed(e entity, base, head []symbols.Symbol) (change.Symbol, bool) {
+// symbol is described by the base, has no lines, and its range starts at its
+// comment (docs holds where the comment of each base symbol starts).
+func changed(e entity, base, head []symbols.Symbol, docs []int) (change.Symbol, bool) {
 	switch {
 	case e.head < 0:
-		return describe(change.SymbolRemoved, base[e.base], nil), true
+		s := describe(change.SymbolRemoved, base[e.base], nil)
+		s.Start = docs[e.base]
+		return s, true
 	case e.base < 0:
 		return describe(change.SymbolAdded, head[e.head], e.lines), true
 	case e.changed:
