@@ -6,13 +6,13 @@ The numbers were taken at review commit `6cccaf0`. `review summary` is the revie
 
 ## Setup
 
-| | |
-| --- | --- |
-| Commit | `6cccaf0`, built with `CGO_ENABLED=0 go build` from `git archive 6cccaf0` |
-| Machine | Apple M1 Pro, 8 cores, 16 GB, macOS 27.0.1, Go 1.27.4, git 2.54.0 |
-| Corpus | 10 fixed ranges `A...B` in 5 local repositories, pinned by full SHA in the script (table below) |
-| Method | Five runs per command. The tables show the median wall time. Tokens are ceil(bytes / 4), the rule the other scoutbin tools budget with. |
-| Script | [scripts/bench/compare.py](scripts/bench/compare.py) |
+|         |                                                                                                                                         |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Commit  | `6cccaf0`, built with `CGO_ENABLED=0 go build` from `git archive 6cccaf0`                                                               |
+| Machine | Apple M1 Pro, 8 cores, 16 GB, macOS 27.0.1, Go 1.27.4, git 2.54.0                                                                       |
+| Corpus  | 10 fixed ranges `A...B` in 5 local repositories, pinned by full SHA in the script (table below)                                         |
+| Method  | Five runs per command. The tables show the median wall time. Tokens are ceil(bytes / 4), the rule the other scoutbin tools budget with. |
+| Script  | [scripts/bench/compare.py](scripts/bench/compare.py)                                                                                    |
 
 Re-run: build review from the commit to measure (`git archive <sha> | tar -x -C <emptydir>`, then `CGO_ENABLED=0 go build` there), then `python3 -I scripts/bench/compare.py <review-binary> [<code-root>]`. The code root holds `scoutbin/{explore,pin,syntax,digest,spine}` and `i4n` (default `~/code`). The repositories are only read, and `HOME` is redirected so no personal git or review setting applies. The run takes about 90 seconds. The script parses the text diff format (runs headed `@@ -old +new @@`, line numbers counted from the run start), so a format change needs a parser change.
 
@@ -24,169 +24,170 @@ The machine was not idle: the load average was 6 to 9 with an editor and a secur
 - **Review outputs.** `review diff A...B`, `review summary A...B`, and the pipe forms `git diff A...B | review diff` and `| review summary`. The pipe forms time review alone, fed the patch git printed. The git time is in the baseline rows. The pipe form reads no repository, so it runs outside one.
 - **Percentages.** Change in tokens against a baseline. Negative means review is smaller.
 - **Quality** is a set of deterministic counts, with no model judging. It measures:
-  - *Retention:* the share of added lines in non-skipped files of the raw patch that appear, by path, line number and text, in the text of `review diff`. The range form is compared with `git diff --histogram -U0 --find-renames`, the flags review uses itself. The pipe form is compared with the default `git diff` it was fed. Removed lines are classified as shown, collapsed or lost.
-  - *Collapsed:* removed lines not shown because their file was deleted (`path (deleted, N lines)`) or their symbol was removed (`removed ... lines S-E`, matched on the old line range). The script checks that the line count of each deleted file matches the raw patch.
-  - *Attribution:* of the changed lines review shows, how many sit under a named symbol, how many are outside any symbol in a parsed file, and how many are in a file without symbols (documentation, JSON, YAML). From `review diff --json`.
-  - *Noise:* the bytes of the default `git diff`, split by what they hold, as tokens. Skipped files count whole (headers and content) under their reason. Headers are `diff --git`, `index`, mode, rename and `---`/`+++` lines of the kept files. Hunk headers (`@@`) and changed lines are "kept". The columns round per column, so a row can differ from its total by a token.
+  - _Retention:_ the share of added lines in non-skipped files of the raw patch that appear, by path, line number and text, in the text of `review diff`. The range form is compared with `git diff --histogram -U0 --find-renames`, the flags review uses itself. The pipe form is compared with the default `git diff` it was fed. Removed lines are classified as shown, collapsed or lost.
+  - _Collapsed:_ removed lines not shown because their file was deleted (`path (deleted, N lines)`) or their symbol was removed (`removed ... lines S-E`, matched on the old line range). The script checks that the line count of each deleted file matches the raw patch.
+  - _Attribution:_ of the changed lines review shows, how many sit under a named symbol, how many are outside any symbol in a parsed file, and how many are in a file without symbols (documentation, JSON, YAML). From `review diff --json`.
+  - _Noise:_ the bytes of the default `git diff`, split by what they hold, as tokens. Skipped files count whole (headers and content) under their reason. Headers are `diff --git`, `index`, mode, rename and `---`/`+++` lines of the kept files. Hunk headers (`@@`) and changed lines are "kept". The columns round per column, so a row can differ from its total by a token.
 - **What quality does not measure.** Whether a reviewer finds more or fewer bugs with the output. Whether the symbol grouping is correct. Whether a line sits under the right symbol, only that it is shown at the right path and line. Whether the brief ranks the right things first, or whether its facts (complexity, API changes) are right. Removed lines in the pipe form are not classified. The corpus is the work of one author, mostly Go with one TypeScript repository, so the skipped reasons are lockfile, binary and generated only; no vendored file occurs.
 
 ## Corpus
 
-| Range | Repository | Shape | Commits | Files | Skipped | Added | Removed |
-| --- | --- | --- | --- | --: | --: | --: | --: |
-| small fix | scoutbin/explore | Go, one line | `98548e4...d7b6b28` | 1 | 0 | 1 | 1 |
-| feature with tests | scoutbin/explore | Go, new file, spec and tests | `edf836b...a0ac12f` | 7 | 0 | 221 | 7 |
-| feature series | scoutbin/explore | Go, three commits | `81f5263...7aff854` | 13 | 0 | 806 | 103 |
-| refactor | scoutbin/pin | Go, shared code moved between engines | `adc2424...507183a` | 3 | 0 | 36 | 48 |
-| large deletion | scoutbin/explore | Go, 90 files deleted, binary and lockfile | `509d36a...26bc4a8` | 131 | 10 | 61 | 8,900 |
-| large move in | scoutbin/syntax | Go, 106 files added, binary | `4743014...91324a0` | 106 | 10 | 8,989 | 2 |
-| multi-language import | scoutbin/digest | Go, Java, C#, Python, Node, lockfiles | `55057e5...a8d6b10` | 256 | 9 | 20,088 | 5 |
-| dependency upgrade | i4n | TypeScript, lockfile | `b408f70...f91f787` | 22 | 1 | 1,141 | 4,541 |
-| feature | i4n | TypeScript | `f91f787...0d6c7a5` | 22 | 1 | 784 | 909 |
-| workflows and lockfile | scoutbin/spine | YAML, JSON, Go, pnpm lockfile | `601985a...80e5dac` | 11 | 1 | 286 | 13 |
+| Range                  | Repository       | Shape                                     | Commits             | Files | Skipped |  Added | Removed |
+| ---------------------- | ---------------- | ----------------------------------------- | ------------------- | ----: | ------: | -----: | ------: |
+| small fix              | scoutbin/explore | Go, one line                              | `98548e4...d7b6b28` |     1 |       0 |      1 |       1 |
+| feature with tests     | scoutbin/explore | Go, new file, spec and tests              | `edf836b...a0ac12f` |     7 |       0 |    221 |       7 |
+| feature series         | scoutbin/explore | Go, three commits                         | `81f5263...7aff854` |    13 |       0 |    806 |     103 |
+| refactor               | scoutbin/pin     | Go, shared code moved between engines     | `adc2424...507183a` |     3 |       0 |     36 |      48 |
+| large deletion         | scoutbin/explore | Go, 90 files deleted, binary and lockfile | `509d36a...26bc4a8` |   131 |      10 |     61 |   8,900 |
+| large move in          | scoutbin/syntax  | Go, 106 files added, binary               | `4743014...91324a0` |   106 |      10 |  8,989 |       2 |
+| multi-language import  | scoutbin/digest  | Go, Java, C#, Python, Node, lockfiles     | `55057e5...a8d6b10` |   256 |       9 | 20,088 |       5 |
+| dependency upgrade     | i4n              | TypeScript, lockfile                      | `b408f70...f91f787` |    22 |       1 |  1,141 |   4,541 |
+| feature                | i4n              | TypeScript                                | `f91f787...0d6c7a5` |    22 |       1 |    784 |     909 |
+| workflows and lockfile | scoutbin/spine   | YAML, JSON, Go, pnpm lockfile             | `601985a...80e5dac` |    11 |       1 |    286 |      13 |
 
 ## Output size and time
 
-| Command | Bytes | Lines | Tokens | Median ms |
-| --- | --: | --: | --: | --: |
-| **small fix** |  |  |  |  |
-| `git diff` | 681 | 13 | 171 | 15 |
-| `git diff -U0` | 415 | 7 | 104 | 15 |
-| `review diff` | 349 | 7 | 88 | 189 |
-| `review summary` | 272 | 7 | 68 | 176 |
-| `git diff \| review diff` | 338 | 6 | 85 | 11 |
-| `git diff \| review summary` | 278 | 7 | 70 | 11 |
-| **feature with tests** |  |  |  |  |
-| `git diff` | 22,252 | 370 | 5,563 | 19 |
-| `git diff -U0` | 14,010 | 275 | 3,503 | 17 |
-| `review diff` | 13,917 | 280 | 3,480 | 164 |
-| `review summary` | 1,277 | 19 | 320 | 167 |
-| `git diff \| review diff` | 13,068 | 255 | 3,267 | 10 |
-| `git diff \| review summary` | 885 | 14 | 222 | 10 |
-| **feature series** |  |  |  |  |
-| `git diff` | 44,591 | 1,281 | 11,148 | 15 |
-| `git diff -U0` | 37,874 | 1,027 | 9,469 | 16 |
-| `review diff` | 38,531 | 1,119 | 9,633 | 195 |
-| `review summary` | 955 | 18 | 239 | 186 |
-| `git diff \| review diff` | 35,100 | 986 | 8,775 | 11 |
-| `git diff \| review summary` | 973 | 16 | 244 | 9 |
-| **refactor** |  |  |  |  |
-| `git diff` | 2,933 | 112 | 734 | 15 |
-| `git diff -U0` | 2,531 | 100 | 633 | 15 |
-| `review diff` | 1,480 | 54 | 370 | 141 |
-| `review summary` | 309 | 8 | 78 | 134 |
-| `git diff \| review diff` | 2,164 | 92 | 541 | 11 |
-| `git diff \| review summary` | 550 | 10 | 138 | 9 |
-| **large deletion** |  |  |  |  |
-| `git diff` | 305,194 | 9,964 | 76,299 | 28 |
-| `git diff -U0` | 298,303 | 9,732 | 74,576 | 28 |
-| `review diff` | 12,898 | 304 | 3,225 | 449 |
-| `review summary` | 629 | 13 | 158 | 499 |
-| `git diff \| review diff` | 12,521 | 304 | 3,131 | 15 |
-| `git diff \| review summary` | 818 | 18 | 205 | 13 |
-| **large move in** |  |  |  |  |
-| `git diff` | 290,280 | 9,616 | 72,570 | 31 |
-| `git diff -U0` | 289,974 | 9,606 | 72,494 | 31 |
-| `review diff` | 275,301 | 9,181 | 68,826 | 377 |
-| `review summary` | 1,107 | 19 | 277 | 359 |
-| `git diff \| review diff` | 275,301 | 9,181 | 68,826 | 16 |
-| `git diff \| review summary` | 749 | 17 | 188 | 14 |
-| **multi-language import** |  |  |  |  |
-| `git diff` | 1,072,270 | 21,668 | 268,068 | 26 |
-| `git diff -U0` | 1,070,995 | 21,628 | 267,749 | 25 |
-| `review diff` | 948,328 | 19,846 | 237,082 | 592 |
-| `review summary` | 1,335 | 19 | 334 | 597 |
-| `git diff \| review diff` | 945,929 | 19,763 | 236,483 | 28 |
-| `git diff \| review summary` | 1,096 | 17 | 274 | 25 |
-| **dependency upgrade** |  |  |  |  |
-| `git diff` | 264,825 | 7,426 | 66,207 | 20 |
-| `git diff -U0` | 262,067 | 6,646 | 65,517 | 25 |
-| `review diff` | 21,612 | 517 | 5,403 | 251 |
-| `review summary` | 1,072 | 20 | 268 | 254 |
-| `git diff \| review diff` | 20,398 | 513 | 5,100 | 13 |
-| `git diff \| review summary` | 1,194 | 18 | 299 | 13 |
-| **feature** |  |  |  |  |
-| `git diff` | 75,698 | 2,064 | 18,925 | 20 |
-| `git diff -U0` | 75,980 | 1,838 | 18,995 | 19 |
-| `review diff` | 61,085 | 1,432 | 15,272 | 352 |
-| `review summary` | 1,129 | 20 | 283 | 339 |
-| `git diff \| review diff` | 59,911 | 1,416 | 14,978 | 13 |
-| `git diff \| review summary` | 1,186 | 18 | 297 | 10 |
-| **workflows and lockfile** |  |  |  |  |
-| `git diff` | 16,379 | 442 | 4,095 | 16 |
-| `git diff -U0` | 13,168 | 369 | 3,292 | 16 |
-| `review diff` | 6,723 | 150 | 1,681 | 183 |
-| `review summary` | 912 | 17 | 228 | 267 |
-| `git diff \| review diff` | 6,661 | 149 | 1,666 | 11 |
-| `git diff \| review summary` | 1,228 | 16 | 307 | 10 |
+| Command                      |     Bytes |  Lines |  Tokens | Median ms |
+| ---------------------------- | --------: | -----: | ------: | --------: |
+| **small fix**                |           |        |         |           |
+| `git diff`                   |       681 |     13 |     171 |        15 |
+| `git diff -U0`               |       415 |      7 |     104 |        15 |
+| `review diff`                |       349 |      7 |      88 |       189 |
+| `review summary`             |       272 |      7 |      68 |       176 |
+| `git diff \| review diff`    |       338 |      6 |      85 |        11 |
+| `git diff \| review summary` |       278 |      7 |      70 |        11 |
+| **feature with tests**       |           |        |         |           |
+| `git diff`                   |    22,252 |    370 |   5,563 |        19 |
+| `git diff -U0`               |    14,010 |    275 |   3,503 |        17 |
+| `review diff`                |    13,917 |    280 |   3,480 |       164 |
+| `review summary`             |     1,277 |     19 |     320 |       167 |
+| `git diff \| review diff`    |    13,068 |    255 |   3,267 |        10 |
+| `git diff \| review summary` |       885 |     14 |     222 |        10 |
+| **feature series**           |           |        |         |           |
+| `git diff`                   |    44,591 |  1,281 |  11,148 |        15 |
+| `git diff -U0`               |    37,874 |  1,027 |   9,469 |        16 |
+| `review diff`                |    38,531 |  1,119 |   9,633 |       195 |
+| `review summary`             |       955 |     18 |     239 |       186 |
+| `git diff \| review diff`    |    35,100 |    986 |   8,775 |        11 |
+| `git diff \| review summary` |       973 |     16 |     244 |         9 |
+| **refactor**                 |           |        |         |           |
+| `git diff`                   |     2,933 |    112 |     734 |        15 |
+| `git diff -U0`               |     2,531 |    100 |     633 |        15 |
+| `review diff`                |     1,480 |     54 |     370 |       141 |
+| `review summary`             |       309 |      8 |      78 |       134 |
+| `git diff \| review diff`    |     2,164 |     92 |     541 |        11 |
+| `git diff \| review summary` |       550 |     10 |     138 |         9 |
+| **large deletion**           |           |        |         |           |
+| `git diff`                   |   305,194 |  9,964 |  76,299 |        28 |
+| `git diff -U0`               |   298,303 |  9,732 |  74,576 |        28 |
+| `review diff`                |    12,898 |    304 |   3,225 |       449 |
+| `review summary`             |       629 |     13 |     158 |       499 |
+| `git diff \| review diff`    |    12,521 |    304 |   3,131 |        15 |
+| `git diff \| review summary` |       818 |     18 |     205 |        13 |
+| **large move in**            |           |        |         |           |
+| `git diff`                   |   290,280 |  9,616 |  72,570 |        31 |
+| `git diff -U0`               |   289,974 |  9,606 |  72,494 |        31 |
+| `review diff`                |   275,301 |  9,181 |  68,826 |       377 |
+| `review summary`             |     1,107 |     19 |     277 |       359 |
+| `git diff \| review diff`    |   275,301 |  9,181 |  68,826 |        16 |
+| `git diff \| review summary` |       749 |     17 |     188 |        14 |
+| **multi-language import**    |           |        |         |           |
+| `git diff`                   | 1,072,270 | 21,668 | 268,068 |        26 |
+| `git diff -U0`               | 1,070,995 | 21,628 | 267,749 |        25 |
+| `review diff`                |   948,328 | 19,846 | 237,082 |       592 |
+| `review summary`             |     1,335 |     19 |     334 |       597 |
+| `git diff \| review diff`    |   945,929 | 19,763 | 236,483 |        28 |
+| `git diff \| review summary` |     1,096 |     17 |     274 |        25 |
+| **dependency upgrade**       |           |        |         |           |
+| `git diff`                   |   264,825 |  7,426 |  66,207 |        20 |
+| `git diff -U0`               |   262,067 |  6,646 |  65,517 |        25 |
+| `review diff`                |    21,612 |    517 |   5,403 |       251 |
+| `review summary`             |     1,072 |     20 |     268 |       254 |
+| `git diff \| review diff`    |    20,398 |    513 |   5,100 |        13 |
+| `git diff \| review summary` |     1,194 |     18 |     299 |        13 |
+| **feature**                  |           |        |         |           |
+| `git diff`                   |    75,698 |  2,064 |  18,925 |        20 |
+| `git diff -U0`               |    75,980 |  1,838 |  18,995 |        19 |
+| `review diff`                |    61,085 |  1,432 |  15,272 |       352 |
+| `review summary`             |     1,129 |     20 |     283 |       339 |
+| `git diff \| review diff`    |    59,911 |  1,416 |  14,978 |        13 |
+| `git diff \| review summary` |     1,186 |     18 |     297 |        10 |
+| **workflows and lockfile**   |           |        |         |           |
+| `git diff`                   |    16,379 |    442 |   4,095 |        16 |
+| `git diff -U0`               |    13,168 |    369 |   3,292 |        16 |
+| `review diff`                |     6,723 |    150 |   1,681 |       183 |
+| `review summary`             |       912 |     17 |     228 |       267 |
+| `git diff \| review diff`    |     6,661 |    149 |   1,666 |        11 |
+| `git diff \| review summary` |     1,228 |     16 |     307 |        10 |
 
 ## Tokens and reduction
 
-| Range | git diff | git diff -U0 | review diff | review summary | pipe diff | pipe summary |
-| --- | --: | --: | --: | --: | --: | --: |
-| small fix | 171 | 104 | 88 | 68 | 85 | 70 |
-| feature with tests | 5,563 | 3,503 | 3,480 | 320 | 3,267 | 222 |
-| feature series | 11,148 | 9,469 | 9,633 | 239 | 8,775 | 244 |
-| refactor | 734 | 633 | 370 | 78 | 541 | 138 |
-| large deletion | 76,299 | 74,576 | 3,225 | 158 | 3,131 | 205 |
-| large move in | 72,570 | 72,494 | 68,826 | 277 | 68,826 | 188 |
-| multi-language import | 268,068 | 267,749 | 237,082 | 334 | 236,483 | 274 |
-| dependency upgrade | 66,207 | 65,517 | 5,403 | 268 | 5,100 | 299 |
-| feature | 18,925 | 18,995 | 15,272 | 283 | 14,978 | 297 |
-| workflows and lockfile | 4,095 | 3,292 | 1,681 | 228 | 1,666 | 307 |
-| **Total** | **523,780** | **516,332** | **345,060** | **2,253** | **342,852** | **2,244** |
+| Range                  |    git diff | git diff -U0 | review diff | review summary |   pipe diff | pipe summary |
+| ---------------------- | ----------: | -----------: | ----------: | -------------: | ----------: | -----------: |
+| small fix              |         171 |          104 |          88 |             68 |          85 |           70 |
+| feature with tests     |       5,563 |        3,503 |       3,480 |            320 |       3,267 |          222 |
+| feature series         |      11,148 |        9,469 |       9,633 |            239 |       8,775 |          244 |
+| refactor               |         734 |          633 |         370 |             78 |         541 |          138 |
+| large deletion         |      76,299 |       74,576 |       3,225 |            158 |       3,131 |          205 |
+| large move in          |      72,570 |       72,494 |      68,826 |            277 |      68,826 |          188 |
+| multi-language import  |     268,068 |      267,749 |     237,082 |            334 |     236,483 |          274 |
+| dependency upgrade     |      66,207 |       65,517 |       5,403 |            268 |       5,100 |          299 |
+| feature                |      18,925 |       18,995 |      15,272 |            283 |      14,978 |          297 |
+| workflows and lockfile |       4,095 |        3,292 |       1,681 |            228 |       1,666 |          307 |
+| **Total**              | **523,780** |  **516,332** | **345,060** |      **2,253** | **342,852** |    **2,244** |
 
 Change in tokens against `git diff`; negative is smaller.
 
-| Range | review diff | review summary | pipe diff | pipe summary |
-| --- | --: | --: | --: | --: |
-| small fix | -48.5% | -60.2% | -50.3% | -59.1% |
-| feature with tests | -37.4% | -94.2% | -41.3% | -96.0% |
-| feature series | -13.6% | -97.9% | -21.3% | -97.8% |
-| refactor | -49.6% | -89.4% | -26.3% | -81.2% |
-| large deletion | -95.8% | -99.8% | -95.9% | -99.7% |
-| large move in | -5.2% | -99.6% | -5.2% | -99.7% |
-| multi-language import | -11.6% | -99.9% | -11.8% | -99.9% |
-| dependency upgrade | -91.8% | -99.6% | -92.3% | -99.5% |
-| feature | -19.3% | -98.5% | -20.9% | -98.4% |
-| workflows and lockfile | -58.9% | -94.4% | -59.3% | -92.5% |
-| **Total** | **-34.1%** | **-99.6%** | **-34.5%** | **-99.6%** |
+| Range                  | review diff | review summary |  pipe diff | pipe summary |
+| ---------------------- | ----------: | -------------: | ---------: | -----------: |
+| small fix              |      -48.5% |         -60.2% |     -50.3% |       -59.1% |
+| feature with tests     |      -37.4% |         -94.2% |     -41.3% |       -96.0% |
+| feature series         |      -13.6% |         -97.9% |     -21.3% |       -97.8% |
+| refactor               |      -49.6% |         -89.4% |     -26.3% |       -81.2% |
+| large deletion         |      -95.8% |         -99.8% |     -95.9% |       -99.7% |
+| large move in          |       -5.2% |         -99.6% |      -5.2% |       -99.7% |
+| multi-language import  |      -11.6% |         -99.9% |     -11.8% |       -99.9% |
+| dependency upgrade     |      -91.8% |         -99.6% |     -92.3% |       -99.5% |
+| feature                |      -19.3% |         -98.5% |     -20.9% |       -98.4% |
+| workflows and lockfile |      -58.9% |         -94.4% |     -59.3% |       -92.5% |
+| **Total**              |  **-34.1%** |     **-99.6%** | **-34.5%** |   **-99.6%** |
 
 Change in tokens against `git diff -U0`; negative is smaller.
 
-| Range | review diff | review summary | pipe diff | pipe summary |
-| --- | --: | --: | --: | --: |
-| small fix | -15.4% | -34.6% | -18.3% | -32.7% |
-| feature with tests | -0.7% | -90.9% | -6.7% | -93.7% |
-| feature series | +1.7% | -97.5% | -7.3% | -97.4% |
-| refactor | -41.5% | -87.7% | -14.5% | -78.2% |
-| large deletion | -95.7% | -99.8% | -95.8% | -99.7% |
-| large move in | -5.1% | -99.6% | -5.1% | -99.7% |
-| multi-language import | -11.5% | -99.9% | -11.7% | -99.9% |
-| dependency upgrade | -91.8% | -99.6% | -92.2% | -99.5% |
-| feature | -19.6% | -98.5% | -21.1% | -98.4% |
-| workflows and lockfile | -48.9% | -93.1% | -49.4% | -90.7% |
-| **Total** | **-33.2%** | **-99.6%** | **-33.6%** | **-99.6%** |
+| Range                  | review diff | review summary |  pipe diff | pipe summary |
+| ---------------------- | ----------: | -------------: | ---------: | -----------: |
+| small fix              |      -15.4% |         -34.6% |     -18.3% |       -32.7% |
+| feature with tests     |       -0.7% |         -90.9% |      -6.7% |       -93.7% |
+| feature series         |       +1.7% |         -97.5% |      -7.3% |       -97.4% |
+| refactor               |      -41.5% |         -87.7% |     -14.5% |       -78.2% |
+| large deletion         |      -95.7% |         -99.8% |     -95.8% |       -99.7% |
+| large move in          |       -5.1% |         -99.6% |      -5.1% |       -99.7% |
+| multi-language import  |      -11.5% |         -99.9% |     -11.7% |       -99.9% |
+| dependency upgrade     |      -91.8% |         -99.6% |     -92.2% |       -99.5% |
+| feature                |      -19.6% |         -98.5% |     -21.1% |       -98.4% |
+| workflows and lockfile |      -48.9% |         -93.1% |     -49.4% |       -90.7% |
+| **Total**              |  **-33.2%** |     **-99.6%** | **-33.6%** |   **-99.6%** |
 
 Total median ms: git diff 205, git diff -U0 207, review diff 2,893, review summary 2,978, git diff \| review diff 139, git diff \| review summary 125
 
 ## Retention and collapsed lines
 
-| Range | Added lines | Retained (diff) | Retained (pipe) | Removed lines | Shown | Collapsed, file deleted | Collapsed, symbol removed | Collapsed share | Lost |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| small fix | 1 | 100.0% | 100.0% | 1 | 1 | 0 | 0 | 0% | 0 |
-| feature with tests | 221 | 100.0% | 100.0% | 7 | 7 | 0 | 0 | 0% | 0 |
-| feature series | 806 | 100.0% | 100.0% | 103 | 60 | 0 | 43 | 42% | 0 |
-| refactor | 36 | 100.0% | 100.0% | 48 | 4 | 0 | 44 | 92% | 0 |
-| large deletion | 59 | 100.0% | 100.0% | 8900 | 56 | 8844 | 0 | 99% | 0 |
-| large move in | 8985 | 100.0% | 100.0% | 2 | 2 | 0 | 0 | 0% | 0 |
-| multi-language import | 19257 | 100.0% | 100.0% | 5 | 5 | 0 | 0 | 0% | 0 |
-| dependency upgrade | 233 | 100.0% | 100.0% | 237 | 145 | 92 | 0 | 39% | 0 |
-| feature | 780 | 100.0% | 100.0% | 905 | 461 | 341 | 103 | 49% | 0 |
-| workflows and lockfile | 104 | 100.0% | 100.0% | 13 | 13 | 0 | 0 | 0% | 0 |
-| **Total** | 30482 | **100.0%** | **100.0%** | 10221 | 754 | 9277 | 190 | **93%** | 0 |
+| Range                  | Added lines | Retained (diff) | Retained (pipe) | Removed lines | Shown | Collapsed, file deleted | Collapsed, symbol removed | Collapsed share | Lost |
+| ---------------------- | ----------: | --------------: | --------------: | ------------: | ----: | ----------------------: | ------------------------: | --------------: | ---: |
+| small fix              |           1 |          100.0% |          100.0% |             1 |     1 |                       0 |                         0 |              0% |    0 |
+| feature with tests     |         221 |          100.0% |          100.0% |             7 |     7 |                       0 |                         0 |              0% |    0 |
+| feature series         |         806 |          100.0% |          100.0% |           103 |    60 |                       0 |                        43 |             42% |    0 |
+| refactor               |          36 |          100.0% |          100.0% |            48 |     4 |                       0 |                        44 |             92% |    0 |
+| large deletion         |          59 |          100.0% |          100.0% |          8900 |    56 |                    8844 |                         0 |             99% |    0 |
+| large move in          |        8985 |          100.0% |          100.0% |             2 |     2 |                       0 |                         0 |              0% |    0 |
+| multi-language import  |       19257 |          100.0% |          100.0% |             5 |     5 |                       0 |                         0 |              0% |    0 |
+| dependency upgrade     |         233 |          100.0% |          100.0% |           237 |   145 |                      92 |                         0 |             39% |    0 |
+| feature                |         780 |          100.0% |          100.0% |           905 |   461 |                     341 |                       103 |             49% |    0 |
+| workflows and lockfile |         104 |          100.0% |          100.0% |            13 |    13 |                       0 |                         0 |              0% |    0 |
+| **Total**              |       30482 |      **100.0%** |      **100.0%** |         10221 |   754 |                    9277 |                       190 |         **93%** |    0 |
 
 Collapsed removed lines are named by their file (`deleted, N lines`) or their symbol (`removed ... lines S-E`):
+
 - small fix: 0 deleted files, 0 removed symbols, line counts of deleted files match: yes
 - feature with tests: 0 deleted files, 0 removed symbols, line counts of deleted files match: yes
 - feature series: 0 deleted files, 7 removed symbols, line counts of deleted files match: yes
@@ -198,40 +199,40 @@ Collapsed removed lines are named by their file (`deleted, N lines`) or their sy
 - feature: 1 deleted files, 15 removed symbols, line counts of deleted files match: yes
 - workflows and lockfile: 0 deleted files, 0 removed symbols, line counts of deleted files match: yes
 
-
 ## Attribution
 
-| Range | Changed lines shown | In a named symbol | Outside a symbol, parsed file | File without symbols | Attributed, all | Attributed, parsed files | Listed twice |
-| --- | --: | --: | --: | --: | --: | --: | --: |
-| small fix | 2 | 2 | 0 | 0 | 100% | 100% | 0 |
-| feature with tests | 228 | 167 | 38 | 23 | 73% | 81% | 0 |
-| feature series | 866 | 710 | 156 | 0 | 82% | 82% | 0 |
-| refactor | 40 | 22 | 18 | 0 | 55% | 55% | 0 |
-| large deletion | 115 | 0 | 102 | 13 | 0% | 0% | 0 |
-| large move in | 8987 | 4987 | 1466 | 2534 | 55% | 77% | 0 |
-| multi-language import | 19262 | 12696 | 2338 | 4228 | 66% | 84% | 0 |
-| dependency upgrade | 401 | 20 | 158 | 223 | 5% | 11% | 0 |
-| feature | 1241 | 291 | 501 | 449 | 23% | 37% | 0 |
-| workflows and lockfile | 117 | 5 | 5 | 107 | 4% | 50% | 0 |
-| **Total** | 31259 | 18900 | 4782 | 7577 | **60%** | **80%** | 0 |
+| Range                  | Changed lines shown | In a named symbol | Outside a symbol, parsed file | File without symbols | Attributed, all | Attributed, parsed files | Listed twice |
+| ---------------------- | ------------------: | ----------------: | ----------------------------: | -------------------: | --------------: | -----------------------: | -----------: |
+| small fix              |                   2 |                 2 |                             0 |                    0 |            100% |                     100% |            0 |
+| feature with tests     |                 228 |               167 |                            38 |                   23 |             73% |                      81% |            0 |
+| feature series         |                 866 |               710 |                           156 |                    0 |             82% |                      82% |            0 |
+| refactor               |                  40 |                22 |                            18 |                    0 |             55% |                      55% |            0 |
+| large deletion         |                 115 |                 0 |                           102 |                   13 |              0% |                       0% |            0 |
+| large move in          |                8987 |              4987 |                          1466 |                 2534 |             55% |                      77% |            0 |
+| multi-language import  |               19262 |             12696 |                          2338 |                 4228 |             66% |                      84% |            0 |
+| dependency upgrade     |                 401 |                20 |                           158 |                  223 |              5% |                      11% |            0 |
+| feature                |                1241 |               291 |                           501 |                  449 |             23% |                      37% |            0 |
+| workflows and lockfile |                 117 |                 5 |                             5 |                  107 |              4% |                      50% |            0 |
+| **Total**              |               31259 |             18900 |                          4782 |                 7577 |         **60%** |                  **80%** |            0 |
 
 ## Where the tokens of `git diff` go
 
-| Range | git diff | Context | Headers | Lockfile | Generated or minified | Vendored | Binary | Collapsed deletions | Kept | review diff |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| small fix | 171 | 66 | 38 | 0 | 0 | 0 | 0 | 0 | 68 | 88 |
-| feature with tests | 5,563 | 2,085 | 259 | 0 | 0 | 0 | 0 | 0 | 3,220 | 3,480 |
-| feature series | 11,148 | 2,055 | 482 | 0 | 0 | 0 | 0 | 234 | 8,378 | 9,633 |
-| refactor | 734 | 101 | 126 | 0 | 0 | 0 | 0 | 282 | 226 | 370 |
-| large deletion | 76,299 | 1,842 | 5,165 | 203 | 0 | 0 | 465 | 66,599 | 2,027 | 3,225 |
-| large move in | 72,570 | 75 | 3,933 | 113 | 0 | 0 | 395 | 0 | 68,055 | 68,826 |
-| multi-language import | 268,068 | 369 | 13,003 | 5,309 | 15,830 | 0 | 0 | 0 | 233,559 | 237,082 |
-| dependency upgrade | 66,207 | 1,414 | 775 | 58,620 | 0 | 0 | 0 | 685 | 4,714 | 5,403 |
-| feature | 18,925 | 1,225 | 707 | 229 | 0 | 0 | 0 | 3,187 | 13,579 | 15,272 |
-| workflows and lockfile | 4,095 | 820 | 353 | 1,341 | 0 | 0 | 0 | 0 | 1,583 | 1,681 |
-| **Total** | **523,780** | **10,048** | **24,837** | **65,813** | **15,830** | **0** | **859** | **70,986** | **335,405** | **345,060** |
+| Range                  |    git diff |    Context |    Headers |   Lockfile | Generated or minified | Vendored |  Binary | Collapsed deletions |        Kept | review diff |
+| ---------------------- | ----------: | ---------: | ---------: | ---------: | --------------------: | -------: | ------: | ------------------: | ----------: | ----------: |
+| small fix              |         171 |         66 |         38 |          0 |                     0 |        0 |       0 |                   0 |          68 |          88 |
+| feature with tests     |       5,563 |      2,085 |        259 |          0 |                     0 |        0 |       0 |                   0 |       3,220 |       3,480 |
+| feature series         |      11,148 |      2,055 |        482 |          0 |                     0 |        0 |       0 |                 234 |       8,378 |       9,633 |
+| refactor               |         734 |        101 |        126 |          0 |                     0 |        0 |       0 |                 282 |         226 |         370 |
+| large deletion         |      76,299 |      1,842 |      5,165 |        203 |                     0 |        0 |     465 |              66,599 |       2,027 |       3,225 |
+| large move in          |      72,570 |         75 |      3,933 |        113 |                     0 |        0 |     395 |                   0 |      68,055 |      68,826 |
+| multi-language import  |     268,068 |        369 |     13,003 |      5,309 |                15,830 |        0 |       0 |                   0 |     233,559 |     237,082 |
+| dependency upgrade     |      66,207 |      1,414 |        775 |     58,620 |                     0 |        0 |       0 |                 685 |       4,714 |       5,403 |
+| feature                |      18,925 |      1,225 |        707 |        229 |                     0 |        0 |       0 |               3,187 |      13,579 |      15,272 |
+| workflows and lockfile |       4,095 |        820 |        353 |      1,341 |                     0 |        0 |       0 |                   0 |       1,583 |       1,681 |
+| **Total**              | **523,780** | **10,048** | **24,837** | **65,813** |            **15,830** |    **0** | **859** |          **70,986** | **335,405** | **345,060** |
 
 Skipped-file reasons are classified here from the patch (binary marker, lockfile name, vendor path, otherwise generated or minified) and checked against the counts in review's JSON:
+
 - small fix: matches (review none, patch none)
 - feature with tests: matches (review none, patch none)
 - feature series: matches (review none, patch none)
