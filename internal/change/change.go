@@ -77,13 +77,6 @@ type Change struct {
 	Unparsed     int
 }
 
-// Modes of a file that a skip rule by name or path never hides: a script that
-// runs and a link that points elsewhere.
-const (
-	execMode = "100755"
-	linkMode = "120000"
-)
-
 // headLines is how many lines from the top of a file may carry the generated
 // marker.
 const headLines = 5
@@ -151,7 +144,7 @@ func counts(f patch.File) (added, removed int) {
 }
 
 func skip(f patch.File, mark string) string {
-	special := f.NewMode == execMode || f.NewMode == linkMode
+	special := f.NewMode == patch.ExecMode || f.NewMode == patch.LinkMode
 	switch {
 	case !special && slices.Contains(lockfiles, path.Base(f.Path)):
 		return Lockfile

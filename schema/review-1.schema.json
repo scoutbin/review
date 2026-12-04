@@ -75,7 +75,8 @@
       "properties": {
         "kind": { "enum": ["added", "removed"] },
         "line": { "type": "integer" },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "noNewline": { "type": "boolean", "description": "Set when the line ends its file without a newline. Absent otherwise." }
       }
     },
     "threshold": {
@@ -111,6 +112,8 @@
                   "path": { "type": "string" },
                   "oldPath": { "type": "string" },
                   "status": { "$ref": "#/$defs/status" },
+                  "oldMode": { "type": "string", "description": "The file mode before the change, such as 100644. Absent where the patch does not tell one." },
+                  "newMode": { "type": "string", "description": "The file mode after the change. 100755 is executable and 120000 is a symlink." },
                   "removed": { "type": "integer", "minimum": 1 },
                   "parsed": {
                     "type": "boolean",
@@ -184,6 +187,8 @@
                   "path": { "type": "string" },
                   "oldPath": { "type": "string" },
                   "status": { "$ref": "#/$defs/status" },
+                  "oldMode": { "type": "string", "description": "The file mode before the change, such as 100644. Absent where the patch does not tell one." },
+                  "newMode": { "type": "string", "description": "The file mode after the change. 100755 is executable and 120000 is a symlink." },
                   "added": { "type": "integer", "minimum": 0 },
                   "removed": { "type": "integer", "minimum": 0 }
                 }

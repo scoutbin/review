@@ -20,6 +20,13 @@ const (
 	Binary   Status = "binary"
 )
 
+// Modes of a file that are not a regular file: a script that runs and a link
+// that points elsewhere.
+const (
+	ExecMode = "100755"
+	LinkMode = "120000"
+)
+
 // File is the change of one file. Path is the new path, or the old path of a
 // deleted file. OldPath is set for a rename. OldOID and NewOID are the object
 // names of the index line, abbreviated unless the patch has full ones.
@@ -50,12 +57,14 @@ type Hunk struct {
 // Line is an added or removed line. Num is its line number in the new file for
 // an added line and in the old file for a removed one. Start marks the first
 // line of a run: the changed lines of a hunk with no unchanged line between
-// them. A removed line after an added one starts a run too.
+// them. A removed line after an added one starts a run too. NoNewline is set
+// where the patch marks the line as the end of its file without a newline.
 type Line struct {
-	Added bool
-	Start bool
-	Num   int
-	Text  string
+	Added     bool
+	Start     bool
+	NoNewline bool
+	Num       int
+	Text      string
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$`)
@@ -214,6 +223,7 @@ func (p *parser) hunk(line string) error {
 	oldLeft, newLeft := count(m[2]), count(m[4])
 	oldNum, newNum := h.OldStart, h.NewStart
 	start, last := true, byte(' ')
+	changed := false
 	for oldLeft > 0 || newLeft > 0 {
 		l, ok := p.next()
 		if !ok {
@@ -229,27 +239,37 @@ func (p *parser) hunk(line string) error {
 			newLeft--
 			oldNum++
 			newNum++
-			start = true
+			start, changed = true, false
 		case kind == '-' && oldLeft > 0:
 			h.Lines = append(h.Lines, Line{Start: start || last == '+', Num: oldNum, Text: l[1:]})
 			oldLeft--
 			oldNum++
-			start, last = false, kind
+			start, last, changed = false, kind, true
 		case kind == '+' && newLeft > 0:
 			h.Lines = append(h.Lines, Line{Added: true, Start: start, Num: newNum, Text: l[1:]})
 			newLeft--
 			newNum++
-			start, last = false, kind
+			start, last, changed = false, kind, true
 		case kind == '\\':
+			h.markNoNewline(changed)
 		default:
 			return fmt.Errorf("line %d: unexpected line in hunk", p.line)
 		}
 	}
 	if strings.HasPrefix(p.peek(), `\`) {
 		p.next()
+		h.markNoNewline(changed)
 	}
 	p.cur.Hunks = append(p.cur.Hunks, h)
 	return nil
+}
+
+// markNoNewline flags the last line of h when the marker follows a changed
+// line. After a context line the marker has nothing to flag.
+func (h *Hunk) markNoNewline(changed bool) {
+	if changed {
+		h.Lines[len(h.Lines)-1].NoNewline = true
+	}
 }
 
 func atoi(s string) int {

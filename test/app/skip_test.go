@@ -108,7 +108,7 @@ func TestHostileChangeStaysVisibleAndRealSkipsStay(t *testing.T) {
 			}
 			got := r.run(t, append([]string{"diff"}, flag...)...).stdout
 			for _, want := range []string{
-				"auth/auth.go (added)\n", "internal/vendor/auth.go (added)\n", "web/long.js (added)\n", "tools/yarn.lock (added)\n",
+				"auth/auth.go (added)\n", "internal/vendor/auth.go (added)\n", "web/long.js (added)\n", "tools/yarn.lock (added, executable)\n",
 				"  api/api.pb.go  generated, +2 -0\n", "  go.sum  lockfile, +1 -0\n", "  web/app.min.js  minified, +1 -0\n", "  vendor/lib/lib.go  vendored, +1 -0\n",
 			} {
 				if !strings.Contains(got, want) {

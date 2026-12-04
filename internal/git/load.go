@@ -177,10 +177,10 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 			return f, false, false
 		}
 		data = []byte(target)
-		f.NewMode = "120000"
+		f.NewMode = patch.LinkMode
 	case fi.Mode().IsRegular():
 		if fi.Mode()&0o111 != 0 {
-			f.NewMode = "100755"
+			f.NewMode = patch.ExecMode
 		}
 		if !read || fi.Size() > change.MaxSize {
 			return f, true, true
@@ -208,6 +208,7 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 		for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
 			h.Lines = append(h.Lines, patch.Line{Added: true, Num: i + 1, Text: strings.TrimSuffix(line, "\r")})
 		}
+		h.Lines[len(h.Lines)-1].NoNewline = data[len(data)-1] != '\n'
 		f.Hunks = []patch.Hunk{h}
 	}
 	return f, false, true

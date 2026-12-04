@@ -41,7 +41,28 @@ func TestParse(t *testing.T) {
 				{OldStart: 3, NewStart: 3, Context: "func run() {", Lines: []patch.Line{
 					{Start: true, Num: 5, Text: "old"}, {Added: true, Num: 5, Text: "new"}, {Added: true, Num: 6, Text: "extra"},
 				}},
-				{OldStart: 20, NewStart: 21, Lines: []patch.Line{{Start: true, Num: 20, Text: "x"}, {Added: true, Num: 21, Text: "y"}}},
+				{OldStart: 20, NewStart: 21, Lines: []patch.Line{{Start: true, NoNewline: true, Num: 20, Text: "x"}, {Added: true, NoNewline: true, Num: 21, Text: "y"}}},
+			}}},
+		},
+		{
+			name: "the no newline marker flags only the changed line before it",
+			patch: lines(
+				"diff --git a/f b/f",
+				"--- a/f",
+				"+++ b/f",
+				"@@ -1,2 +1,2 @@",
+				"-a",
+				"+b",
+				" c",
+				"\\ No newline at end of file",
+				"@@ -9 +9,2 @@",
+				" d",
+				"+e",
+				"\\ No newline at end of file",
+			),
+			want: []patch.File{{Path: "f", Status: patch.Modified, Hunks: []patch.Hunk{
+				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b"}}},
+				{OldStart: 9, NewStart: 9, Lines: []patch.Line{{Added: true, Start: true, NoNewline: true, Num: 10, Text: "e"}}},
 			}}},
 		},
 		{

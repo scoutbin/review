@@ -3,12 +3,13 @@ package text
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
-// Escape makes s safe for a terminal. Control characters, bidirectional
-// overrides and bytes that are not UTF-8 are written as \x, \u or \r, \n and
-// \t escapes. Tab is kept.
+// Escape makes s safe for a terminal. Control characters, format characters
+// such as bidirectional overrides and zero-width spaces, and bytes that are not
+// UTF-8 are written as \x, \u, \U or \r, \n and \t escapes. Tab is kept.
 func Escape(s string) string {
 	if !strings.ContainsFunc(s, needsEscape) && utf8.ValidString(s) {
 		return s
@@ -25,8 +26,10 @@ func Escape(s string) string {
 			b.WriteString(`\n`)
 		case needsEscape(r) && r < 0x80:
 			b.WriteString(hex(`\x`, uint32(r), 2))
-		case needsEscape(r):
+		case needsEscape(r) && r <= 0xffff:
 			b.WriteString(hex(`\u`, uint32(r), 4))
+		case needsEscape(r):
+			b.WriteString(hex(`\U`, uint32(r), 8))
 		default:
 			b.WriteString(s[i : i+size])
 		}
@@ -41,7 +44,7 @@ func needsEscape(r rune) bool {
 		return false
 	case r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
 		return true
-	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2028, r == 0x2029:
+	case r == 0x2028, r == 0x2029, unicode.Is(unicode.Cf, r):
 		return true
 	}
 	return false

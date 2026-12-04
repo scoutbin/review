@@ -113,6 +113,8 @@ func span(lines []patch.Line) string {
 	return strconv.Itoa(lines[0].Num) + "," + strconv.Itoa(len(lines))
 }
 
+const noNewline = `\ No newline at end of file`
+
 func writeLines(b *strings.Builder, lines []patch.Line) {
 	for _, l := range lines {
 		sign := "-"
@@ -120,6 +122,9 @@ func writeLines(b *strings.Builder, lines []patch.Line) {
 			sign = "+"
 		}
 		b.WriteString(sign + text.Escape(l.Text) + "\n")
+		if l.NoNewline {
+			b.WriteString(noNewline + "\n")
+		}
 	}
 }
 
@@ -353,6 +358,9 @@ func writeAll(b *strings.Builder, c change.Change) {
 			}
 			n++
 			b.WriteString("  " + path(f.File))
+			if note := modeNote(f.File); note != "" {
+				b.WriteString(" (" + note + ")")
+			}
 			if f.Added+f.Removed > 0 {
 				b.WriteString(" +" + strconv.Itoa(f.Added) + " -" + strconv.Itoa(f.Removed))
 			}
@@ -467,7 +475,30 @@ func path(f patch.File) string {
 	return text.Escape(f.Path)
 }
 
-func label(f patch.File) string { return path(f) + " (" + string(f.Status) + ")" }
+func label(f patch.File) string {
+	note := modeNote(f)
+	switch {
+	case note == "":
+		return path(f) + " (" + string(f.Status) + ")"
+	case f.Status == patch.ModeOnly:
+		return path(f) + " (" + note + ")"
+	}
+	return path(f) + " (" + string(f.Status) + ", " + note + ")"
+}
+
+// modeNote is what the mode of a file adds to its status: the kind of an added
+// file that is not a regular one, and both modes of a mode change.
+func modeNote(f patch.File) string {
+	switch {
+	case f.Status == patch.Added && f.NewMode == patch.ExecMode:
+		return "executable"
+	case f.Status == patch.Added && f.NewMode == patch.LinkMode:
+		return "symlink"
+	case f.Status == patch.Added || f.Status == patch.Deleted || f.OldMode == "" || f.NewMode == "" || f.OldMode == f.NewMode:
+		return ""
+	}
+	return "mode " + f.OldMode + " -> " + f.NewMode
+}
 
 func count(n int, noun string) string {
 	if n == 1 {

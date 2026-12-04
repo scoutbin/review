@@ -95,6 +95,8 @@ type diffFile struct {
 	Path    string       `json:"path"`
 	OldPath string       `json:"oldPath,omitempty"`
 	Status  patch.Status `json:"status"`
+	OldMode string       `json:"oldMode,omitempty"`
+	NewMode string       `json:"newMode,omitempty"`
 	// Removed is the line count of a deleted file, whose body is not shown.
 	Removed int `json:"removed,omitempty"`
 	// Parsed is whether Symbols group the changes. Hunks then hold the changed
@@ -128,9 +130,10 @@ type diffHunk struct {
 }
 
 type diffLine struct {
-	Kind string `json:"kind"`
-	Line int    `json:"line"`
-	Text string `json:"text"`
+	Kind      string `json:"kind"`
+	Line      int    `json:"line"`
+	Text      string `json:"text"`
+	NoNewline bool   `json:"noNewline,omitempty"`
 }
 
 type summaryResults struct {
@@ -213,6 +216,8 @@ type summaryFile struct {
 	Path    string       `json:"path"`
 	OldPath string       `json:"oldPath,omitempty"`
 	Status  patch.Status `json:"status"`
+	OldMode string       `json:"oldMode,omitempty"`
+	NewMode string       `json:"newMode,omitempty"`
 	Added   int          `json:"added"`
 	Removed int          `json:"removed"`
 }
@@ -233,7 +238,7 @@ var (
 func DiffJSON(src any, c change.Change) []byte {
 	r := diffResults{Files: []diffFile{}}
 	for _, f := range c.Files {
-		df := diffFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Parsed: f.Parsed, Symbols: []diffSymbol{}, Hunks: []diffHunk{}}
+		df := diffFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, OldMode: f.OldMode, NewMode: f.NewMode, Parsed: f.Parsed, Symbols: []diffSymbol{}, Hunks: []diffHunk{}}
 		for _, sym := range f.Symbols {
 			df.Symbols = append(df.Symbols, diffSymbol{
 				Status: sym.Status, Kind: sym.Kind, Name: sym.Name, Container: sym.Container, Signature: sym.Signature,
@@ -264,7 +269,7 @@ func jsonLines(lines []patch.Line) []diffLine {
 		if l.Added {
 			kind = "added"
 		}
-		out = append(out, diffLine{Kind: kind, Line: l.Num, Text: l.Text})
+		out = append(out, diffLine{Kind: kind, Line: l.Num, Text: l.Text, NoNewline: l.NoNewline})
 	}
 	return out
 }
@@ -282,7 +287,7 @@ func SummaryJSON(src any, c change.Change) []byte {
 		r.LookAt = append(r.LookAt, lookAt{f.Kind, f.Path, f.Line, f.Symbol, f.Detail})
 	}
 	for _, f := range c.Files {
-		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.Added, f.Removed})
+		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.OldMode, f.NewMode, f.Added, f.Removed})
 		r.Totals.Added += f.Added
 		r.Totals.Removed += f.Removed
 	}

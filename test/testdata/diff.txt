@@ -22,4 +22,4 @@ internal/auth/session_test.go (added)
 +
 +func TestNewSession(t *testing.T) {}
 legacy/cache.go (deleted, 2 lines)
-scripts/run.sh (mode)
+scripts/run.sh (mode 100644 -> 100755)

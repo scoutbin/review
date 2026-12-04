@@ -22,4 +22,4 @@ deleted:
 renamed:
   docs/old.md -> docs/guide.md
 mode:
-  scripts/run.sh
+  scripts/run.sh (mode 100644 -> 100755)

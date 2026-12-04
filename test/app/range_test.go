@@ -235,7 +235,7 @@ func TestWorkingTreeDiffShowsUntrackedFilesAsAdded(t *testing.T) {
 			t.Errorf("diff has %q:\n%s", unwanted, got)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(r.dir, "link")); err == nil && !strings.Contains(got, "link (added)\n@@ +1 @@\n+a.go\n") {
+	if _, err := os.Lstat(filepath.Join(r.dir, "link")); err == nil && !strings.Contains(got, "link (added, symlink)\n@@ +1 @@\n+a.go\n\\ No newline at end of file\n") {
 		t.Errorf("a symlink is not shown as its target:\n%s", got)
 	}
 }

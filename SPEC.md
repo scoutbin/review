@@ -76,7 +76,7 @@ git diff main...HEAD | review summary
 - A patch holds only changed lines and some context, not whole files. Changes are grouped by the function name git puts in each hunk header, not by parsed symbols. Complexity and API changes are not available, and the output says so.
 - What a patch reduces to:
   - Skipped files (section 4) are dropped and counted.
-  - `index` lines, file mode lines and context lines are dropped.
+  - `index` lines and context lines are dropped. File mode lines are kept as the modes of the file (section 5).
   - Pure renames and mode changes become one line each.
   - A deleted file becomes one line with its removed line count. Its body is not shown.
   - Binary file changes become a count.
@@ -123,6 +123,8 @@ spine adds `--json`, `--no-color` and `-h`. Every command takes `--root`. `summa
 
 - Groups changes by file, then by changed symbol in source order.
 - A file line (`path (status)`) starts each file. A symbol header follows at the same column, with its status (`added`, `removed`, `modified`), kind, container, name and signature, and for a modified or added function the cyclomatic value when it changed (section 7). Lines carry only their `+` or `-` prefix and the text, and nothing is indented. A line of structure never starts with `+` or `-`, so a line that does is a changed line.
+- The file line shows what the mode adds to the status. An added executable (`100755`) is `(added, executable)` and an added symlink (`120000`) is `(added, symlink)`. A file whose mode changed is `(modified, mode 100644 -> 100755)`, or `(mode 100644 -> 100755)` when only the mode changed. A change of type, such as a regular file into a symlink, shows both modes the same way when the patch holds it as one file. git writes it as a deleted and an added file with the same path, and review shows those two. A deleted file shows no mode. `summary --all` adds the same text in parentheses after the path of a file in its status list, as `  run.sh (executable)`.
+- A changed line that git marks as the end of its file without a newline is followed by the line `\ No newline at end of file`, as in `git diff`. A change that only adds or removes the final newline shows as the same text on both sides, with the marker on one of them.
 - The changed lines are in runs, each led by a hunk line in the style of `git diff -U0`: `@@ -<old start>[,<count>] +<new start>[,<count>] @@`. A count of 1 is left out, and a run with only removed or only added lines has only that side. A run is the changed lines that stand together, so a reader can count lines, and the line numbers are read from the hunk line and counted down. Removed lines are numbered in the base and added lines in the head.
 - A patch from stdin, and a file without symbols, show the hunk lines of the patch, with the function name git gives after `@@` for the first run of a hunk.
 - A removed symbol shows its signature and line range, not its body.
@@ -191,8 +193,8 @@ The header is followed by the sections of the command. `diff` has the skipped-fi
 | `results` | object | Command-specific, below                                                            |
 
 - `range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the three local scopes `head` is `HEAD`, the commit the index and the working tree sit on, and `base` is `HEAD` too, except for `unstaged` whose base side is the index and `base` is empty. Both are empty in a repository without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and for `staged`, whose head side is the index.
-- `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `symbols` and `hunks`. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
-- `summary`: the full fact document: `files`, `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
+- `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `oldMode` and `newMode`, `symbols` and `hunks`. `oldMode` and `newMode` are file modes such as `100644`, and each is absent when the patch does not tell it (an added file has no `oldMode`). A line, in `hunks` and in a symbol's `changes`, has `kind`, `line` and `text`, and `noNewline` set to true when it ends its file without a newline, absent otherwise. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
+- `summary`: the full fact document: `files` (with `path`, `oldPath`, `status`, `oldMode`, `newMode`, `added` and `removed`), `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
 - `comment`: `action` (`created`, `updated`, `unchanged`, `skipped`), `url` when known and `reason` when skipped.
 
 On exit 2, stdout holds `{ "schema", "error": { "code", "message" } }`. The message also goes to stderr as one line. Without `--json`, errors go to stderr only.
@@ -296,7 +298,7 @@ The same range on the same repository gives byte-identical output on every OS.
 - **No shell.** git runs with a fixed argument list. Ref input is resolved to SHAs and passed after `--end-of-options`. A ref that starts with `-` cannot become an option.
 - **No network** except `review comment`, which calls the GitHub API.
 - **Isolated parsing.** Grammars parse untrusted source inside WebAssembly with memory and time limits, as in syntax. A file that crashes or hangs a grammar falls back to plain hunks and is counted.
-- **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output.
+- **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output, and so is every character of the Unicode category Cf (format characters): zero-width spaces and joiners, LRM and RLM, the bidirectional controls, the byte order mark, word joiners and the tag characters. They can make a path, a package name or code read as something else. The escape is `\xNN` below U+0080, `\uNNNN` up to U+FFFF and `\UNNNNNNNN` above it. Paths, symbol names and signatures, changed lines, hunk headers and error messages all go through it. JSON keeps the characters as they are.
 - **Bounded.** Files over 1 MiB, files whose changed lines are all over 4 KiB and diffs beyond 5,000 changed files are skipped and counted.
 - **Read-only.** review never writes to the repository or changes git state. `review comment` writes only the pull request comment and the job summary.
 - **Token handling.** The GitHub token is read from the environment, never accepted as a flag and never printed.
