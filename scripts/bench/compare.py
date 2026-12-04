@@ -88,7 +88,7 @@ def tokens(n):
 
 
 def pct(value, base):
-    return f"{(value - base) / base * 100:+.0f}%" if base else "n/a"
+    return f"{(value - base) / base * 100:+.1f}%" if base else "n/a"
 
 
 class Block:
