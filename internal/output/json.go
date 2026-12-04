@@ -163,6 +163,21 @@ type sensitiveFile struct {
 	OldPath string        `json:"oldPath,omitempty"`
 	Status  patch.Status  `json:"status"`
 	Kinds   []change.Kind `json:"kinds"`
+	// Dependencies is set for a manifest that was parsed, even when it holds
+	// no change, and NotParsed for one that was not.
+	Dependencies *[]dependency `json:"dependencies,omitempty"`
+	NotParsed    bool          `json:"dependenciesNotParsed,omitempty"`
+}
+
+type dependency struct {
+	Name   string `json:"name"`
+	Change string `json:"change"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
+	Scope  string `json:"scope"`
+	Source string `json:"source,omitempty"`
+	// FromScope is where a moved entry was.
+	FromScope string `json:"fromScope,omitempty"`
 }
 
 type symbolSummary struct {
@@ -301,7 +316,7 @@ func SummaryJSON(src any, c change.Change) []byte {
 		r.LookAt = append(r.LookAt, lookAt{f.Kind, f.Path, f.Line, f.Symbol, f.Detail})
 	}
 	for _, s := range c.Sensitive {
-		r.Sensitive = append(r.Sensitive, sensitiveFile{s.Path, s.OldPath, s.Status, s.Kinds})
+		r.Sensitive = append(r.Sensitive, sensitiveJSON(s))
 	}
 	for _, f := range c.Files {
 		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.OldMode, f.NewMode, f.Added, f.Removed})
@@ -310,6 +325,18 @@ func SummaryJSON(src any, c change.Change) []byte {
 	}
 	r.Totals.Files = len(c.Files)
 	return marshal(document{Schema, "summary", src, c.Skipped, skippedFiles(c), r})
+}
+
+func sensitiveJSON(s change.SensitiveFile) sensitiveFile {
+	out := sensitiveFile{Path: s.Path, OldPath: s.OldPath, Status: s.Status, Kinds: s.Kinds, NotParsed: s.Manifest == change.ManifestNotParsed}
+	if s.Manifest == change.ManifestParsed {
+		deps := []dependency{}
+		for _, d := range s.Dependencies {
+			deps = append(deps, dependency(d))
+		}
+		out.Dependencies = &deps
+	}
+	return out
 }
 
 func symbolsJSON(c change.Change) *symbolSummary {

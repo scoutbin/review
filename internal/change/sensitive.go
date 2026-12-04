@@ -26,14 +26,20 @@ const (
 var Kinds = []Kind{Dependency, CI, Build, Governance, Mode, Symlink, Submodule}
 
 // SensitiveFile is a file that matched at least one kind, whether it is shown
-// or skipped. Path is the new path, or the old path of a deleted file.
+// or skipped. Path is the new path, or the old path of a deleted file. OldOID
+// and NewOID name the two sides, for reading a manifest. Manifest says whether
+// the dependency changes of a manifest were read, and Dependencies holds them.
 type SensitiveFile struct {
-	Path    string
-	OldPath string
-	Status  patch.Status
-	Kinds   []Kind
-	OldMode string
-	NewMode string
+	Path         string
+	OldPath      string
+	Status       patch.Status
+	Kinds        []Kind
+	OldMode      string
+	NewMode      string
+	OldOID       string
+	NewOID       string
+	Manifest     ManifestState
+	Dependencies []DependencyChange
 }
 
 type pathRule struct {
@@ -120,7 +126,8 @@ func sensitive(f patch.File) (SensitiveFile, bool) {
 	if len(kinds) == 0 {
 		return SensitiveFile{}, false
 	}
-	return SensitiveFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Kinds: kinds, OldMode: f.OldMode, NewMode: f.NewMode}, true
+	return SensitiveFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Kinds: kinds, OldMode: f.OldMode,
+		NewMode: f.NewMode, OldOID: f.OldOID, NewOID: f.NewOID}, true
 }
 
 // modeChanged is whether a file became executable, new or old, or went

@@ -14,6 +14,7 @@ import (
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
+	"github.com/scoutbin/review/internal/text"
 	"github.com/scoutbin/syntax/lang"
 )
 
@@ -24,6 +25,7 @@ type Kind string
 const (
 	Untracked     Kind = "untracked"
 	Sensitive     Kind = "sensitive"
+	Dependency    Kind = "dependency"
 	APIRemoved    Kind = "api-removed"
 	APIChanged    Kind = "api-changed"
 	APIAdded      Kind = "api-added"
@@ -35,7 +37,7 @@ const (
 )
 
 var rank = map[Kind]int{
-	Untracked: 5, Sensitive: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
+	Untracked: 5, Sensitive: 6, Dependency: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
 	Untested: 50, Unparsed: 60, LargeFunction: 70, LargeFile: 80,
 }
 
@@ -59,6 +61,10 @@ func rankOf(f Fact) int {
 	}
 	return rankComplexityWarn
 }
+
+// maxNotable bounds the notable dependency changes of one manifest that the
+// brief lists, so a manifest that adds many does not push out other facts.
+const maxNotable = 5
 
 // maxLargest bounds the largest files and the largest functions of a patch.
 const maxLargest = 5
@@ -151,13 +157,98 @@ func Patch(c change.Change) []Fact {
 	return sorted(facts)
 }
 
-// sensitive lists the files of c that are sensitive, deleted ones included.
+// sensitive lists the files of c that are sensitive, deleted ones included,
+// each followed by the notable dependency changes of a manifest.
 func sensitive(c change.Change) []Fact {
 	var facts []Fact
 	for _, s := range c.Sensitive {
-		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, Detail: sensitiveDetail(s)})
+		listed, unlisted := notable(s)
+		detail := sensitiveDetail(s)
+		if unlisted > 0 {
+			detail += ", " + strconv.Itoa(unlisted) + " notable not listed"
+		}
+		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, Detail: detail})
+		facts = append(facts, listed...)
 	}
 	return facts
+}
+
+// notable lists the changes of a manifest that are not plain registry
+// dependencies: other sources, replaces, overrides and install scripts. It
+// lists the first maxNotable and counts the rest.
+func notable(s change.SensitiveFile) (listed []Fact, unlisted int) {
+	for _, d := range s.Dependencies {
+		if !d.Notable() {
+			continue
+		}
+		if len(listed) == maxNotable {
+			unlisted++
+			continue
+		}
+		listed = append(listed, Fact{Kind: Dependency, Path: s.Path, Symbol: d.Name, Detail: notableDetail(d)})
+	}
+	return listed, unlisted
+}
+
+// notableDetail names what kind of entry changed and how: "install script
+// added: node build.js", "dependencies, git source changed: 1.0.0 -> github:x/y".
+func notableDetail(d change.DependencyChange) string {
+	what := d.Scope
+	if d.Change == change.DependencyMoved {
+		what = d.FromScope + " -> " + d.Scope
+	}
+	switch {
+	case d.Scope == "script":
+		what = "install script"
+	case d.Source != "":
+		what += ", " + d.Source + " source"
+	}
+	what += " " + d.Change + ": "
+	switch d.Change {
+	case change.DependencyAdded:
+		return what + text.Clip(d.To, maxSpec)
+	case change.DependencyRemoved:
+		return what + text.Clip(d.From, maxSpec)
+	case change.DependencyMoved:
+		if d.From == d.To {
+			return what + text.Clip(d.To, maxSpec)
+		}
+	}
+	return what + text.Clip(d.From, maxSpec) + " -> " + text.Clip(d.To, maxSpec)
+}
+
+// maxSpec bounds a version or spec in a fact, which a reader scans in a line.
+const maxSpec = 60
+
+// dependencySummary counts the changes of a manifest, as in "2 added, 1
+// removed, 3 changed".
+func dependencySummary(s change.SensitiveFile) string {
+	if s.Manifest == change.ManifestNotParsed {
+		return "not parsed"
+	}
+	var n [4]int
+	for _, d := range s.Dependencies {
+		switch d.Change {
+		case change.DependencyAdded:
+			n[0]++
+		case change.DependencyRemoved:
+			n[1]++
+		case change.DependencyMoved:
+			n[3]++
+		default:
+			n[2]++
+		}
+	}
+	var parts []string
+	for i, word := range []string{"added", "removed", "changed", "moved"} {
+		if n[i] > 0 {
+			parts = append(parts, strconv.Itoa(n[i])+" "+word)
+		}
+	}
+	if len(parts) == 0 {
+		return "no dependency changes"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // sensitiveDetail is one clause for each kind of a file, then what happened to
@@ -192,7 +283,11 @@ func sensitiveDetail(s change.SensitiveFile) string {
 	if s.Status != patch.ModeOnly {
 		parts = append(parts, status)
 	}
-	return strings.Join(parts, ", ")
+	detail := strings.Join(parts, ", ")
+	if s.Manifest != "" {
+		detail += ": " + dependencySummary(s)
+	}
+	return detail
 }
 
 func apiFact(a change.API) Fact {

@@ -377,10 +377,13 @@
                           "type": "string",
                           "description": "The package or module, normalised for Python. For a script its name, for an override the path of keys, for a Go replace the replaced module."
                         },
-                        "change": { "enum": ["added", "removed", "changed"] },
+                        "change": {
+                          "enum": ["added", "removed", "changed", "moved"],
+                          "description": "A moved entry has the same name in another scope of the same group on each side: go.mod require and indirect, the dependency groups of package.json and Cargo.toml, the dependency groups of pyproject.toml, and the Poetry groups."
+                        },
                         "from": {
                           "type": "string",
-                          "description": "The version or spec before. Absent when added."
+                          "description": "The version or spec before. Absent when added. A moved entry has both from and to."
                         },
                         "to": {
                           "type": "string",
@@ -389,6 +392,10 @@
                         "scope": {
                           "type": "string",
                           "description": "Where the entry stands: require, indirect, replace, exclude, go or toolchain for go.mod; dependencies, devDependencies, peerDependencies, optionalDependencies, bundleDependencies, overrides, resolutions, pnpm.overrides or script for package.json; a Cargo table such as dependencies, target.<cfg>.dependencies or patch.<registry>; dependencies, optional-dependencies.<extra>, dependency-groups.<group>, build-system.requires, poetry.*, tool.uv.* for pyproject.toml; requirements, editable, include, index or option for requirements files."
+                        },
+                        "fromScope": {
+                          "type": "string",
+                          "description": "Where a moved entry was. Its scope is where it is now, and from and to are its versions on both sides."
                         },
                         "source": {
                           "enum": [

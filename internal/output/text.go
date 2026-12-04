@@ -277,7 +277,7 @@ func writeLookAt(b *strings.Builder, facts []brief.Fact, all bool) {
 		if f.Symbol != "" {
 			row += pad(text.Escape(f.Symbol), symW) + "  "
 		}
-		b.WriteString(row + f.Detail + "\n")
+		b.WriteString(row + text.Escape(f.Detail) + "\n")
 	}
 	if more := len(facts) - len(shown); more > 0 {
 		b.WriteString("  +" + strconv.Itoa(more) + " more, use --all\n")
@@ -450,8 +450,68 @@ func writeAll(b *strings.Builder, c change.Change) {
 		writeSymbols(b, c)
 		writeAPI(b, c)
 		writeComplexity(b, c)
+		writeDependencies(b, c)
 	}
 }
+
+// maxDependencyLines bounds the changes listed for one manifest.
+const maxDependencyLines = 500
+
+// writeDependencies lists the dependency changes of every manifest, one per
+// line, in the order of the manifest: scope, then name.
+func writeDependencies(b *strings.Builder, c change.Change) {
+	for _, s := range c.Sensitive {
+		if len(s.Dependencies) == 0 {
+			continue
+		}
+		var scopeW, nameW int
+		for _, d := range s.Dependencies[:min(len(s.Dependencies), maxDependencyLines)] {
+			scopeW, nameW = max(scopeW, len(text.Escape(scopeText(d)))), max(nameW, len(text.Escape(d.Name)))
+		}
+		b.WriteString("dependencies: " + text.Escape(s.Path) + "\n")
+		for i, d := range s.Dependencies {
+			if i == maxDependencyLines {
+				b.WriteString("  +" + strconv.Itoa(len(s.Dependencies)-i) + " more, see --json\n")
+				break
+			}
+			b.WriteString("  " + pad(text.Escape(scopeText(d)), scopeW) + "  " + pad(text.Escape(d.Name), nameW) + "  " + dependencyText(d) + "\n")
+		}
+	}
+}
+
+func scopeText(d change.DependencyChange) string {
+	if d.Change == change.DependencyMoved {
+		return d.FromScope + " -> " + d.Scope
+	}
+	return d.Scope
+}
+
+// dependencyText is the change of a dependency: "added 1.0", "removed 1.0" or
+// "1.0 -> 2.0", and its source when it is not a registry.
+func dependencyText(d change.DependencyChange) string {
+	var out string
+	switch d.Change {
+	case change.DependencyAdded:
+		out = "added " + d.To
+	case change.DependencyRemoved:
+		out = "removed " + d.From
+	case change.DependencyMoved:
+		out = "moved " + d.To
+		if d.From != d.To {
+			out = "moved " + d.From + " -> " + d.To
+		}
+	default:
+		out = d.From + " -> " + d.To
+	}
+	out = text.Escape(text.Clip(out, maxSpecText))
+	if d.Source != "" {
+		out += " (" + d.Source + " source)"
+	}
+	return out
+}
+
+// maxSpecText bounds the version or spec text of one dependency line.
+const maxSpecText = 200
 
 func writeSymbols(b *strings.Builder, c change.Change) {
 	n := c.Symbols()
