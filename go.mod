@@ -3,7 +3,7 @@ module github.com/scoutbin/review
 go 1.27.4
 
 require (
-	github.com/scoutbin/spine v0.0.0-20261128133305-753664837602
+	github.com/scoutbin/spine v0.0.0-20261204184800-21f2426d5c69
 	github.com/scoutbin/syntax v0.0.0-20261204161937-2155a1af1932
 )
 
