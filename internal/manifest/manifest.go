@@ -20,6 +20,10 @@ type entry struct {
 	name   string
 	spec   string
 	source string
+	// origin and hash are read from lockfiles: where a non-registry source
+	// points and the checksum of the package.
+	origin string
+	hash   string
 }
 
 type parser func([]byte) ([]entry, error)
@@ -122,11 +126,16 @@ func diff(base, head []entry) []change.DependencyChange {
 		}
 	}
 	out = pairMoves(out)
+	sortChanges(out)
+	return out
+}
+
+func sortChanges(out []change.DependencyChange) {
 	slices.SortFunc(out, func(a, b change.DependencyChange) int {
 		return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Change, b.Change),
-			cmp.Compare(a.FromScope, b.FromScope), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+			cmp.Compare(a.FromScope, b.FromScope), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To),
+			cmp.Compare(a.Origin, b.Origin))
 	})
-	return out
 }
 
 // scopeGroup names the scopes among which an entry can move: where a module

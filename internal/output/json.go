@@ -167,6 +167,12 @@ type sensitiveFile struct {
 	// no change, and NotParsed for one that was not.
 	Dependencies *[]dependency `json:"dependencies,omitempty"`
 	NotParsed    bool          `json:"dependenciesNotParsed,omitempty"`
+	// NotParsedReason is set for a lockfile that was not parsed. Lockfile is
+	// set for a lockfile of any format, and LockfileOnly when no manifest of
+	// its ecosystem changed beside it.
+	NotParsedReason string `json:"notParsedReason,omitempty"`
+	Lockfile        bool   `json:"lockfile,omitempty"`
+	LockfileOnly    bool   `json:"lockfileOnly,omitempty"`
 }
 
 type dependency struct {
@@ -176,6 +182,11 @@ type dependency struct {
 	To     string `json:"to,omitempty"`
 	Scope  string `json:"scope"`
 	Source string `json:"source,omitempty"`
+	// Origin is where a source that is not the default registry points, with
+	// credentials removed. Integrity is set for a locked package whose
+	// checksum changed under one version.
+	Origin    string `json:"origin,omitempty"`
+	Integrity bool   `json:"integrityChanged,omitempty"`
 	// FromScope is where a moved entry was.
 	FromScope string `json:"fromScope,omitempty"`
 }
@@ -328,7 +339,8 @@ func SummaryJSON(src any, c change.Change) []byte {
 }
 
 func sensitiveJSON(s change.SensitiveFile) sensitiveFile {
-	out := sensitiveFile{Path: s.Path, OldPath: s.OldPath, Status: s.Status, Kinds: s.Kinds, NotParsed: s.Manifest == change.ManifestNotParsed}
+	out := sensitiveFile{Path: s.Path, OldPath: s.OldPath, Status: s.Status, Kinds: s.Kinds, NotParsed: s.Manifest == change.ManifestNotParsed,
+		NotParsedReason: s.Reason, Lockfile: s.Lockfile, LockfileOnly: s.LockfileOnly}
 	if s.Manifest == change.ManifestParsed {
 		deps := []dependency{}
 		for _, d := range s.Dependencies {

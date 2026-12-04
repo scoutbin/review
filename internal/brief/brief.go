@@ -158,7 +158,8 @@ func Patch(c change.Change) []Fact {
 }
 
 // sensitive lists the files of c that are sensitive, deleted ones included,
-// each followed by the notable dependency changes of a manifest.
+// each followed by the notable dependency changes of a manifest or lockfile
+// and the note of a lockfile that changed alone.
 func sensitive(c change.Change) []Fact {
 	var facts []Fact
 	for _, s := range c.Sensitive {
@@ -168,19 +169,35 @@ func sensitive(c change.Change) []Fact {
 			detail += ", " + strconv.Itoa(unlisted) + " notable not listed"
 		}
 		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, Detail: detail})
+		if s.LockfileOnly {
+			facts = append(facts, Fact{Kind: Dependency, Path: s.Path, Detail: "lockfile changed without a manifest change"})
+		}
 		facts = append(facts, listed...)
 	}
 	return facts
 }
 
-// notable lists the changes of a manifest that are not plain registry
-// dependencies: other sources, replaces, overrides and install scripts. It
-// lists the first maxNotable and counts the rest.
+// notable lists the changes of a manifest or lockfile that are not plain
+// registry dependencies: other sources, replaces, overrides, install scripts
+// and checksums that changed under one version, which come first. It lists the
+// first maxNotable and counts the rest.
 func notable(s change.SensitiveFile) (listed []Fact, unlisted int) {
+	var picks []change.DependencyChange
 	for _, d := range s.Dependencies {
-		if !d.Notable() {
-			continue
+		if d.Notable() {
+			picks = append(picks, d)
 		}
+	}
+	slices.SortStableFunc(picks, func(a, b change.DependencyChange) int {
+		switch {
+		case a.Integrity == b.Integrity:
+			return 0
+		case a.Integrity:
+			return -1
+		}
+		return 1
+	})
+	for _, d := range picks {
 		if len(listed) == maxNotable {
 			unlisted++
 			continue
@@ -191,7 +208,9 @@ func notable(s change.SensitiveFile) (listed []Fact, unlisted int) {
 }
 
 // notableDetail names what kind of entry changed and how: "install script
-// added: node build.js", "dependencies, git source changed: 1.0.0 -> github:x/y".
+// added: node build.js", "dependencies, git source changed: 1.0.0 -> github:x/y",
+// "locked, integrity changed, same version: 1.2.3". A source that points
+// somewhere ends the line with where.
 func notableDetail(d change.DependencyChange) string {
 	what := d.Scope
 	if d.Change == change.DependencyMoved {
@@ -200,40 +219,56 @@ func notableDetail(d change.DependencyChange) string {
 	switch {
 	case d.Scope == "script":
 		what = "install script"
+	case d.Integrity:
+		return what + ", integrity changed, same version: " + text.Clip(d.To, maxSpec) + origin(d)
 	case d.Source != "":
 		what += ", " + d.Source + " source"
 	}
 	what += " " + d.Change + ": "
 	switch d.Change {
 	case change.DependencyAdded:
-		return what + text.Clip(d.To, maxSpec)
+		return what + text.Clip(d.To, maxSpec) + origin(d)
 	case change.DependencyRemoved:
-		return what + text.Clip(d.From, maxSpec)
+		return what + text.Clip(d.From, maxSpec) + origin(d)
 	case change.DependencyMoved:
 		if d.From == d.To {
 			return what + text.Clip(d.To, maxSpec)
 		}
 	}
-	return what + text.Clip(d.From, maxSpec) + " -> " + text.Clip(d.To, maxSpec)
+	return what + text.Clip(d.From, maxSpec) + " -> " + text.Clip(d.To, maxSpec) + origin(d)
+}
+
+func origin(d change.DependencyChange) string {
+	if d.Origin == "" {
+		return ""
+	}
+	return " (" + text.Clip(d.Origin, maxSpec) + ")"
 }
 
 // maxSpec bounds a version or spec in a fact, which a reader scans in a line.
 const maxSpec = 60
 
-// dependencySummary counts the changes of a manifest, as in "2 added, 1
-// removed, 3 changed".
+// dependencySummary counts the changes of a manifest or lockfile, as in "2
+// added, 1 removed, 3 changed". The hashes of go.mod files in go.sum count
+// apart, and a lockfile that was not parsed says why.
 func dependencySummary(s change.SensitiveFile) string {
 	if s.Manifest == change.ManifestNotParsed {
+		if s.Reason != "" {
+			return "not parsed: " + s.Reason
+		}
 		return "not parsed"
 	}
 	var n [4]int
+	var goMod int
 	for _, d := range s.Dependencies {
-		switch d.Change {
-		case change.DependencyAdded:
+		switch {
+		case d.Scope == "go.mod":
+			goMod++
+		case d.Change == change.DependencyAdded:
 			n[0]++
-		case change.DependencyRemoved:
+		case d.Change == change.DependencyRemoved:
 			n[1]++
-		case change.DependencyMoved:
+		case d.Change == change.DependencyMoved:
 			n[3]++
 		default:
 			n[2]++
@@ -244,6 +279,11 @@ func dependencySummary(s change.SensitiveFile) string {
 		if n[i] > 0 {
 			parts = append(parts, strconv.Itoa(n[i])+" "+word)
 		}
+	}
+	if goMod == 1 {
+		parts = append(parts, "1 go.mod line")
+	} else if goMod > 1 {
+		parts = append(parts, strconv.Itoa(goMod)+" go.mod lines")
 	}
 	if len(parts) == 0 {
 		return "no dependency changes"

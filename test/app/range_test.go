@@ -79,7 +79,7 @@ func fixture(t testing.TB) *repo {
 	r.write(".gitignore", "ignored.log\n")
 	r.write(".gitattributes", "gen/*.txt linguist-generated\ngen/keep.txt -linguist-generated\nthird/** linguist-vendored\n")
 	r.write("a.go", "package a\n\nfunc A() {}\n")
-	r.write("go.sum", "h1:a\n")
+	r.write("go.sum", "example.com/m v1.0.0 h1:a=\n")
 	r.write("old/name.txt", "one\ntwo\nthree\nfour\n")
 	r.write("gen/out.txt", "1\n")
 	r.write("gen/keep.txt", "1\n")
@@ -99,7 +99,7 @@ func fixture(t testing.TB) *repo {
 	r.git("checkout", "-q", "feature")
 
 	r.write("a.go", "package a\n\nfunc A() {}\n\nfunc B() {}\n")
-	r.write("go.sum", "h1:b\n")
+	r.write("go.sum", "example.com/m v1.1.0 h1:b=\n")
 	r.write("staged.go", "package a\n")
 	r.git("add", "staged.go")
 	r.write("u.txt", "x\r\ny\r\n")
@@ -187,7 +187,8 @@ complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max
 look at:
   empty.txt     untracked, not in git
   u.txt         untracked, not in git
-  go.sum        dependency file, modified
+  go.sum        dependency file, modified: 1 changed
+  go.sum        lockfile changed without a manifest change
   a.go          function B  exported, added
   ./            code changed, no test changed
   gen/keep.txt  2 lines changed, not parsed

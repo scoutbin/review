@@ -20,9 +20,11 @@ var (
 	// ErrAbsent is a side of a file that does not exist: the base of an added
 	// file and the head of a deleted one.
 	ErrAbsent = errors.New("side is absent")
-	// ErrUnusable is a side that is not read: it is over change.MaxSize, is
+	// ErrUnusable is a side that is not read: it is over its size limit, is
 	// not a regular file or a blob, or is gone.
 	ErrUnusable = errors.New("side is unusable")
+	// ErrTooLarge is a side over its size limit. It is an ErrUnusable too.
+	ErrTooLarge = fmt.Errorf("%w: over the size limit", ErrUnusable)
 )
 
 var fullOID = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
@@ -73,28 +75,37 @@ func (s *Sources) Close() error {
 	return nil
 }
 
-// Base returns the content of f before the change.
-func (s *Sources) Base(f patch.File) ([]byte, error) {
+// Base returns the content of f before the change, up to change.MaxSize bytes.
+func (s *Sources) Base(f patch.File) ([]byte, error) { return s.BaseUpTo(f, change.MaxSize) }
+
+// Head returns the content of f after the change, up to change.MaxSize bytes.
+func (s *Sources) Head(f patch.File) ([]byte, error) { return s.HeadUpTo(f, change.MaxSize) }
+
+// BaseUpTo returns the content of f before the change, or ErrTooLarge when it
+// is over limit bytes.
+func (s *Sources) BaseUpTo(f patch.File, limit int64) ([]byte, error) {
 	if f.Status == patch.Added {
 		return nil, ErrAbsent
 	}
-	return s.blob(f.OldOID)
+	return s.blob(f.OldOID, limit)
 }
 
-// Head returns the content of f after the change.
-func (s *Sources) Head(f patch.File) ([]byte, error) {
+// HeadUpTo returns the content of f after the change, or ErrTooLarge when it
+// is over limit bytes.
+func (s *Sources) HeadUpTo(f patch.File, limit int64) ([]byte, error) {
 	if f.Status == patch.Deleted {
 		return nil, ErrAbsent
 	}
 	if s.workingTree {
-		return s.repo.readFile(f.Path)
+		return s.repo.readFile(f.Path, limit)
 	}
-	return s.blob(f.NewOID)
+	return s.blob(f.NewOID, limit)
 }
 
-// blob reads an object. A reply that is not a blob of at most change.MaxSize
-// bytes is ErrUnusable, as is an object name that is not a full one.
-func (s *Sources) blob(oid string) ([]byte, error) {
+// blob reads an object. A reply that is not a blob of at most limit bytes is
+// ErrUnusable, ErrTooLarge when it is over limit, as is an object name that is
+// not a full one.
+func (s *Sources) blob(oid string, limit int64) ([]byte, error) {
 	if !fullOID.MatchString(oid) {
 		return nil, ErrUnusable
 	}
@@ -115,9 +126,12 @@ func (s *Sources) blob(oid string) ([]byte, error) {
 	if err != nil || size < 0 {
 		return nil, s.broken(fmt.Errorf("bad reply %q", strings.TrimSpace(line)))
 	}
-	if fields[1] != "blob" || size > change.MaxSize {
+	if fields[1] != "blob" || size > limit {
 		if _, err := io.CopyN(io.Discard, s.out, size+1); err != nil {
 			return nil, s.broken(err)
+		}
+		if fields[1] == "blob" {
+			return nil, ErrTooLarge
 		}
 		return nil, ErrUnusable
 	}
@@ -138,20 +152,26 @@ func (s *Sources) broken(err error) error {
 
 // readFile reads a regular file of the working tree. It never follows a
 // symlink.
-func (r Repo) readFile(p string) ([]byte, error) {
+func (r Repo) readFile(p string, limit int64) ([]byte, error) {
 	full := r.abs(p)
 	fi, err := os.Lstat(full)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > change.MaxSize {
+	if err != nil || !fi.Mode().IsRegular() {
 		return nil, ErrUnusable
+	}
+	if fi.Size() > limit {
+		return nil, ErrTooLarge
 	}
 	f, err := os.Open(full)
 	if err != nil {
 		return nil, ErrUnusable
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, change.MaxSize+1))
-	if err != nil || len(data) > change.MaxSize {
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
 		return nil, ErrUnusable
+	}
+	if int64(len(data)) > limit {
+		return nil, ErrTooLarge
 	}
 	return data, nil
 }

@@ -70,9 +70,9 @@ func TestSensitiveFactsOfARangeAndOfItsPatch(t *testing.T) {
 			"Makefile modified build: build file, modified",
 			"go.mod modified dependency: dependency file, modified",
 		}, nil, "sensitive: 4 files (1 dependency, 1 ci, 1 build, 1 governance)"},
-		{"skipped lockfile", map[string]string{"go.sum": "a\n"}, func(r *repo) {
-			r.write("go.sum", "a\nb\n")
-		}, false, []string{"go.sum modified dependency: dependency file, modified"}, []string{"go.sum"}, "sensitive: 1 file (1 dependency)"},
+		{"skipped lockfile", map[string]string{"Gemfile.lock": "a\n"}, func(r *repo) {
+			r.write("Gemfile.lock", "a\nb\n")
+		}, false, []string{"Gemfile.lock modified dependency: dependency file, modified"}, []string{"Gemfile.lock"}, "sensitive: 1 file (1 dependency)"},
 		{"manifests under vendor and in a package", map[string]string{"main.go": "package a\n"}, func(r *repo) {
 			r.write("vendor/x/go.mod", "module x\n")
 			r.write("web/package.json", "{}\n")

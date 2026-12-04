@@ -504,8 +504,15 @@ func dependencyText(d change.DependencyChange) string {
 		out = d.From + " -> " + d.To
 	}
 	out = text.Escape(text.Clip(out, maxSpecText))
+	if d.Integrity {
+		out = text.Escape(text.Clip(d.To, maxSpecText)) + " (integrity changed)"
+	}
 	if d.Source != "" {
-		out += " (" + d.Source + " source)"
+		out += " (" + d.Source + " source"
+		if d.Origin != "" {
+			out += ": " + text.Escape(text.Clip(d.Origin, maxSpecText))
+		}
+		out += ")"
 	}
 	return out
 }

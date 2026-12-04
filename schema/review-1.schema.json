@@ -368,7 +368,7 @@
                   },
                   "dependencies": {
                     "type": "array",
-                    "description": "The dependency changes inside a manifest that was read on both sides and parsed, sorted by scope, name and change. Empty when nothing changed. Absent for a patch, for a manifest that is not supported and for one that was not parsed.",
+                    "description": "The dependency changes inside a manifest or lockfile that was read on both sides and parsed, sorted by scope, name and change. Empty when nothing changed. Absent for a patch, for a file that is not supported and for one that was not parsed.",
                     "items": {
                       "type": "object",
                       "required": ["name", "change", "scope"],
@@ -391,7 +391,7 @@
                         },
                         "scope": {
                           "type": "string",
-                          "description": "Where the entry stands: require, indirect, replace, exclude, go or toolchain for go.mod; dependencies, devDependencies, peerDependencies, optionalDependencies, bundleDependencies, overrides, resolutions, pnpm.overrides or script for package.json; a Cargo table such as dependencies, target.<cfg>.dependencies or patch.<registry>; dependencies, optional-dependencies.<extra>, dependency-groups.<group>, build-system.requires, poetry.*, tool.uv.* for pyproject.toml; requirements, editable, include, index or option for requirements files."
+                          "description": "Where the entry stands: require, indirect, replace, exclude, go or toolchain for go.mod; dependencies, devDependencies, peerDependencies, optionalDependencies, bundleDependencies, overrides, resolutions, pnpm.overrides or script for package.json; a Cargo table such as dependencies, target.<cfg>.dependencies or patch.<registry>; dependencies, optional-dependencies.<extra>, dependency-groups.<group>, build-system.requires, poetry.*, tool.uv.* for pyproject.toml; requirements, editable, include, index or option for requirements files; locked for the packages of a lockfile, and go.mod for the /go.mod hash lines of a go.sum."
                         },
                         "fromScope": {
                           "type": "string",
@@ -407,13 +407,33 @@
                             "workspace"
                           ],
                           "description": "Where the dependency comes from when it is not the default registry. Absent for a registry."
+                        },
+                        "origin": {
+                          "type": "string",
+                          "description": "Lockfiles only: the host of an alt-registry source, or the URL of a git, url or path source, without its user, password and query, cut at 256 bytes."
+                        },
+                        "integrityChanged": {
+                          "const": true,
+                          "description": "Lockfiles only: the package has the same name and version and another integrity hash or checksum. Absent otherwise."
                         }
                       }
                     }
                   },
                   "dependenciesNotParsed": {
                     "const": true,
-                    "description": "Set when a supported manifest could not be read or parsed on one side, was over the size or entry limit, or came after the first 50 manifests of the change."
+                    "description": "Set when a supported manifest or lockfile could not be read or parsed on one side, was over the size or entry limit, or came after the first 50 manifests or the first 10 lockfiles of the change."
+                  },
+                  "notParsedReason": {
+                    "type": "string",
+                    "description": "Lockfiles only, with dependenciesNotParsed: why, such as over 32 MiB, over 50000 packages, invalid or unsupported format, unreadable or after the first 10 lockfiles."
+                  },
+                  "lockfile": {
+                    "const": true,
+                    "description": "Set for a lockfile of a range. Absent for a patch and for other files."
+                  },
+                  "lockfileOnly": {
+                    "const": true,
+                    "description": "Set for a lockfile that changed with no manifest of its ecosystem changed beside it. Absent for a mode change alone."
                   }
                 }
               }

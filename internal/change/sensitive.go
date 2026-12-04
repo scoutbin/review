@@ -28,7 +28,10 @@ var Kinds = []Kind{Dependency, CI, Build, Governance, Mode, Symlink, Submodule}
 // SensitiveFile is a file that matched at least one kind, whether it is shown
 // or skipped. Path is the new path, or the old path of a deleted file. OldOID
 // and NewOID name the two sides, for reading a manifest. Manifest says whether
-// the dependency changes of a manifest were read, and Dependencies holds them.
+// the dependency changes of a manifest or lockfile were read, and Dependencies
+// holds them. Reason says why a lockfile was not parsed. Lockfile is set for a
+// file that is a lockfile whatever its format, and LockfileOnly when no
+// manifest of its ecosystem changed beside it.
 type SensitiveFile struct {
 	Path         string
 	OldPath      string
@@ -39,7 +42,10 @@ type SensitiveFile struct {
 	OldOID       string
 	NewOID       string
 	Manifest     ManifestState
+	Reason       string
 	Dependencies []DependencyChange
+	Lockfile     bool
+	LockfileOnly bool
 }
 
 type pathRule struct {

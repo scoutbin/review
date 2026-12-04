@@ -180,7 +180,7 @@ func (a *app) load(c *cli.Context) (change.Change, source, error) {
 
 // analyzeRange groups the changes of a range by symbol.
 func (a *app) analyzeRange(repo git.Repo, r git.Range, ch change.Change) (change.Change, error) {
-	if len(ch.Files) == 0 {
+	if len(ch.Files) == 0 && len(ch.Sensitive) == 0 {
 		return ch, nil
 	}
 	src, err := repo.OpenSources(r)
