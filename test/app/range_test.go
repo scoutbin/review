@@ -213,8 +213,8 @@ func TestWorkingTreeDiffShowsUntrackedFilesAsAdded(t *testing.T) {
 	}
 	got := r.run(t, "diff").stdout
 	for _, want := range []string{
-		"a.go (modified)\n  @@ func A() {}\n  +4\t\n  added function B()\n    +5\tfunc B() {}\n",
-		"u.txt (added)\n  @@\n  +1\tx\n  +2\ty\n",
+		"a.go (modified)\n@@ +4 @@ func A() {}\n+\nadded function B()\n@@ +5 @@\n+func B() {}\n",
+		"u.txt (added)\n@@ +1,2 @@\n+x\n+y\n",
 		"empty.txt (added)\n",
 		"staged.go (added)\n",
 	} {
@@ -227,7 +227,7 @@ func TestWorkingTreeDiffShowsUntrackedFilesAsAdded(t *testing.T) {
 			t.Errorf("diff has %q:\n%s", unwanted, got)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(r.dir, "link")); err == nil && !strings.Contains(got, "link (added)\n  @@\n  +1\ta.go\n") {
+	if _, err := os.Lstat(filepath.Join(r.dir, "link")); err == nil && !strings.Contains(got, "link (added)\n@@ +1 @@\n+a.go\n") {
 		t.Errorf("a symlink is not shown as its target:\n%s", got)
 	}
 }

@@ -1,4 +1,5 @@
 a.go (modified)
-  modified function Good() int
-    -4		return 1
-    +4		return 11
+modified function Good() int
+@@ -4 +4 @@
+-	return 1
++	return 11

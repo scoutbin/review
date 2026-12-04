@@ -39,9 +39,9 @@ func TestParse(t *testing.T) {
 			),
 			want: []patch.File{{Path: "main.go", Status: patch.Modified, OldOID: "83db48f", NewOID: "bf2a3c1", Hunks: []patch.Hunk{
 				{OldStart: 3, NewStart: 3, Context: "func run() {", Lines: []patch.Line{
-					{Num: 5, Text: "old"}, {Added: true, Num: 5, Text: "new"}, {Added: true, Num: 6, Text: "extra"},
+					{Start: true, Num: 5, Text: "old"}, {Added: true, Num: 5, Text: "new"}, {Added: true, Num: 6, Text: "extra"},
 				}},
-				{OldStart: 20, NewStart: 21, Lines: []patch.Line{{Num: 20, Text: "x"}, {Added: true, Num: 21, Text: "y"}}},
+				{OldStart: 20, NewStart: 21, Lines: []patch.Line{{Start: true, Num: 20, Text: "x"}, {Added: true, Num: 21, Text: "y"}}},
 			}}},
 		},
 		{
@@ -58,8 +58,8 @@ func TestParse(t *testing.T) {
 				"-four",
 			),
 			want: []patch.File{{Path: "f", Status: patch.Modified, Hunks: []patch.Hunk{
-				{OldStart: 5, NewStart: 6, Lines: []patch.Line{{Added: true, Num: 6, Text: "one"}, {Added: true, Num: 7, Text: "two"}}},
-				{OldStart: 9, NewStart: 10, Lines: []patch.Line{{Num: 9, Text: "three"}, {Num: 10, Text: "four"}}},
+				{OldStart: 5, NewStart: 6, Lines: []patch.Line{{Added: true, Start: true, Num: 6, Text: "one"}, {Added: true, Num: 7, Text: "two"}}},
+				{OldStart: 9, NewStart: 10, Lines: []patch.Line{{Start: true, Num: 9, Text: "three"}, {Num: 10, Text: "four"}}},
 			}}},
 		},
 		{
@@ -84,8 +84,8 @@ func TestParse(t *testing.T) {
 				"index 0000000..e69de29",
 			),
 			want: []patch.File{
-				{Path: "new.txt", Status: patch.Added, OldOID: "0000000", NewOID: "e69de29", Hunks: []patch.Hunk{{NewStart: 1, Lines: []patch.Line{{Added: true, Num: 1, Text: "hello"}}}}},
-				{Path: "gone.txt", Status: patch.Deleted, OldOID: "e69de29", NewOID: "0000000", Hunks: []patch.Hunk{{OldStart: 1, Lines: []patch.Line{{Num: 1, Text: "bye"}}}}},
+				{Path: "new.txt", Status: patch.Added, OldOID: "0000000", NewOID: "e69de29", Hunks: []patch.Hunk{{NewStart: 1, Lines: []patch.Line{{Added: true, Start: true, Num: 1, Text: "hello"}}}}},
+				{Path: "gone.txt", Status: patch.Deleted, OldOID: "e69de29", NewOID: "0000000", Hunks: []patch.Hunk{{OldStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "bye"}}}}},
 				{Path: "empty", Status: patch.Added, OldOID: "0000000", NewOID: "e69de29"},
 			},
 		},
@@ -113,7 +113,7 @@ func TestParse(t *testing.T) {
 			want: []patch.File{
 				{Path: "new name.go", OldPath: "old name.go", Status: patch.Renamed},
 				{Path: "b.go", OldPath: "a.go", Status: patch.Renamed, OldOID: "1", NewOID: "2", Hunks: []patch.Hunk{
-					{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Num: 1, Text: "x"}, {Added: true, Num: 1, Text: "y"}}},
+					{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "x"}, {Added: true, Num: 1, Text: "y"}}},
 				}},
 				{Path: "run.sh", Status: patch.ModeOnly},
 			},
@@ -145,7 +145,7 @@ func TestParse(t *testing.T) {
 				{Path: "logo.png", Status: patch.Binary, OldOID: "1", NewOID: "2"},
 				{Path: "blob", Status: patch.Binary, OldOID: "0000000", NewOID: "1"},
 				{Path: "after", Status: patch.Modified, Hunks: []patch.Hunk{
-					{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Num: 1, Text: "1"}, {Added: true, Num: 1, Text: "2"}}},
+					{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "1"}, {Added: true, Num: 1, Text: "2"}}},
 				}},
 			},
 		},
@@ -164,7 +164,7 @@ func TestParse(t *testing.T) {
 			),
 			want: []patch.File{
 				{Path: "café \"x\".txt", Status: patch.Modified, Hunks: []patch.Hunk{
-					{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b"}}},
+					{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b"}}},
 				}},
 				{Path: "tab\there", Status: patch.ModeOnly},
 			},
@@ -180,7 +180,7 @@ func TestParse(t *testing.T) {
 				"+b",
 			),
 			want: []patch.File{{Path: "my dir/a b.txt", Status: patch.Modified, Hunks: []patch.Hunk{
-				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b"}}},
+				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b"}}},
 			}}},
 		},
 		{
@@ -205,10 +205,10 @@ func TestParse(t *testing.T) {
 			),
 			want: []patch.File{
 				{Path: "new/a.txt", Status: patch.Modified, Hunks: []patch.Hunk{
-					{OldStart: 1, NewStart: 1, Context: "section", Lines: []patch.Line{{Num: 2, Text: "one"}, {Added: true, Num: 2, Text: "two"}}},
+					{OldStart: 1, NewStart: 1, Context: "section", Lines: []patch.Line{{Start: true, Num: 2, Text: "one"}, {Added: true, Num: 2, Text: "two"}}},
 				}},
-				{Path: "new/b.txt", Status: patch.Added, Hunks: []patch.Hunk{{NewStart: 1, Lines: []patch.Line{{Added: true, Num: 1, Text: "fresh"}}}}},
-				{Path: "old/c.txt", Status: patch.Deleted, Hunks: []patch.Hunk{{OldStart: 1, Lines: []patch.Line{{Num: 1, Text: "stale"}}}}},
+				{Path: "new/b.txt", Status: patch.Added, Hunks: []patch.Hunk{{NewStart: 1, Lines: []patch.Line{{Added: true, Start: true, Num: 1, Text: "fresh"}}}}},
+				{Path: "old/c.txt", Status: patch.Deleted, Hunks: []patch.Hunk{{OldStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "stale"}}}}},
 				{Path: "new/d.bin", OldPath: "old/d.bin", Status: patch.Binary},
 			},
 		},
@@ -232,7 +232,7 @@ func TestParse(t *testing.T) {
 				"2.40.0",
 			),
 			want: []patch.File{{Path: "f", Status: patch.Modified, Hunks: []patch.Hunk{
-				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Num: 1, Text: "-- a"}, {Added: true, Num: 1, Text: "++ b"}}},
+				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "-- a"}, {Added: true, Num: 1, Text: "++ b"}}},
 			}}},
 		},
 		{name: "empty input has no files", patch: "", want: nil},

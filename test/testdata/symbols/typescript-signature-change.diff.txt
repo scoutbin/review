@@ -1,10 +1,13 @@
 t.ts (modified)
-  modified method Svc.run(a: string, b: string): string
-    -2	  run(a: string): string {
-    +2	  run(a: string, b: string): string {
-  modified function build(a: number, b: number): number
-    -7	export function build(a: number): number {
-    +7	export function build(a: number, b: number): number {
-  modified function local(a: number, b: number)
-    -11	function local(a: number) {
-    +11	function local(a: number, b: number) {
+modified method Svc.run(a: string, b: string): string
+@@ -2 +2 @@
+-  run(a: string): string {
++  run(a: string, b: string): string {
+modified function build(a: number, b: number): number
+@@ -7 +7 @@
+-export function build(a: number): number {
++export function build(a: number, b: number): number {
+modified function local(a: number, b: number)
+@@ -11 +11 @@
+-function local(a: number) {
++function local(a: number, b: number) {

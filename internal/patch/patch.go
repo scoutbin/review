@@ -42,9 +42,12 @@ type Hunk struct {
 }
 
 // Line is an added or removed line. Num is its line number in the new file for
-// an added line and in the old file for a removed one.
+// an added line and in the old file for a removed one. Start marks the first
+// line of a run: the changed lines of a hunk with no unchanged line between
+// them. A removed line after an added one starts a run too.
 type Line struct {
 	Added bool
+	Start bool
 	Num   int
 	Text  string
 }
@@ -197,6 +200,7 @@ func (p *parser) hunk(line string) error {
 	h := Hunk{OldStart: atoi(m[1]), NewStart: atoi(m[3]), Context: m[5]}
 	oldLeft, newLeft := count(m[2]), count(m[4])
 	oldNum, newNum := h.OldStart, h.NewStart
+	start, last := true, byte(' ')
 	for oldLeft > 0 || newLeft > 0 {
 		l, ok := p.next()
 		if !ok {
@@ -212,14 +216,17 @@ func (p *parser) hunk(line string) error {
 			newLeft--
 			oldNum++
 			newNum++
+			start = true
 		case kind == '-' && oldLeft > 0:
-			h.Lines = append(h.Lines, Line{Num: oldNum, Text: l[1:]})
+			h.Lines = append(h.Lines, Line{Start: start || last == '+', Num: oldNum, Text: l[1:]})
 			oldLeft--
 			oldNum++
+			start, last = false, kind
 		case kind == '+' && newLeft > 0:
-			h.Lines = append(h.Lines, Line{Added: true, Num: newNum, Text: l[1:]})
+			h.Lines = append(h.Lines, Line{Added: true, Start: start, Num: newNum, Text: l[1:]})
 			newLeft--
 			newNum++
+			start, last = false, kind
 		case kind == '\\':
 		default:
 			return fmt.Errorf("line %d: unexpected line in hunk", p.line)

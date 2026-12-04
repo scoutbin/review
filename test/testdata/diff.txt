@@ -2,20 +2,20 @@ review patch from stdin
 skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary
 docs/old.md -> docs/guide.md (renamed)
 internal/auth/session.go (modified)
-  @@ func (s *Store) NewSession(user string) (*Session, error) {
-  -43		tok := newToken()
-  +43		tok, err := newToken()
-  +44		if err != nil {
-  +45			return nil, err
-  +46		}
-  @@ func parseToken(raw string) (string, bool) {
-  +92	func trim(raw string) string {
-  +93		return strings.TrimSpace(raw)
-  +94	}
+@@ -43 +43,4 @@ func (s *Store) NewSession(user string) (*Session, error) {
+-	tok := newToken()
++	tok, err := newToken()
++	if err != nil {
++		return nil, err
++	}
+@@ +92,3 @@ func parseToken(raw string) (string, bool) {
++func trim(raw string) string {
++	return strings.TrimSpace(raw)
++}
 internal/auth/session_test.go (added)
-  @@
-  +1	package auth
-  +2	
-  +3	func TestNewSession(t *testing.T) {}
+@@ +1,3 @@
++package auth
++
++func TestNewSession(t *testing.T) {}
 legacy/cache.go (deleted, 2 lines)
 scripts/run.sh (mode)

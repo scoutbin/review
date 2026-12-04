@@ -1,24 +1,30 @@
 a.go (modified)
-  @@ func Keep() int { return 1 }
-  -6	
-  @@ func Sig(a int) {}
-  +12	
-  @@ func (s *Store) Get(id string) string {
-  +20	
-  removed function Gone()  lines 5-5
-  modified function Edit(x int) int
-    -8		return x
-    +6		return x + 1
-  modified function Sig(a int, b int)
-    -11	func Sig(a int) {}
-    +9	func Sig(a int, b int) {}
-  modified function hidden(a, b int)
-    -13	func hidden(a int) {}
-    +11	func hidden(a, b int) {}
-  added function Add()
-    +13	func Add() {}
-  modified method Store.Get(id string) string
-    -18		return id
-    +18		return id + "!"
-  added method Store.Put(id string)
-    +21	func (s *Store) Put(id string) {}
+@@ -6 @@ func Keep() int { return 1 }
+-
+@@ +12 @@ func Sig(a int) {}
++
+@@ +20 @@ func (s *Store) Get(id string) string {
++
+removed function Gone()  lines 5-5
+modified function Edit(x int) int
+@@ -8 +6 @@
+-	return x
++	return x + 1
+modified function Sig(a int, b int)
+@@ -11 +9 @@
+-func Sig(a int) {}
++func Sig(a int, b int) {}
+modified function hidden(a, b int)
+@@ -13 +11 @@
+-func hidden(a int) {}
++func hidden(a, b int) {}
+added function Add()
+@@ +13 @@
++func Add() {}
+modified method Store.Get(id string) string
+@@ -18 +18 @@
+-	return id
++	return id + "!"
+added method Store.Put(id string)
+@@ +21 @@
++func (s *Store) Put(id string) {}

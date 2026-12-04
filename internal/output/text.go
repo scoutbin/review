@@ -29,19 +29,21 @@ func DiffText(header string, c change.Change) string {
 		}
 		b.WriteString(label(f.File))
 		b.WriteByte('\n')
-		if !f.Parsed {
+		if !f.Parsed || f.Status == patch.Added {
 			writeHunks(&b, f.Hunks)
 			continue
 		}
 		writeHunks(&b, f.Outside)
 		for _, sym := range f.Symbols {
-			b.WriteString("  " + sym.Status + " " + sym.Kind + " " + text.Escape(sym.Label()))
+			b.WriteString(sym.Status + " " + sym.Kind + " " + text.Escape(sym.Label()))
 			if sym.Status == change.SymbolRemoved {
 				b.WriteString("  lines " + strconv.Itoa(sym.Start) + "-" + strconv.Itoa(sym.End))
 			}
 			b.WriteString(cyclomaticNote(sym.Complexity))
 			b.WriteByte('\n')
-			writeLines(&b, "    ", sym.Lines)
+			for _, run := range runs(sym.Lines) {
+				writeRun(&b, run, "")
+			}
 		}
 	}
 	return b.String()
@@ -49,23 +51,75 @@ func DiffText(header string, c change.Change) string {
 
 func writeHunks(b *strings.Builder, hunks []patch.Hunk) {
 	for _, h := range hunks {
-		b.WriteString("  @@")
-		if h.Context != "" {
-			b.WriteByte(' ')
-			b.WriteString(text.Escape(h.Context))
+		for i, run := range runs(h.Lines) {
+			context := ""
+			if i == 0 && h.Context != "" {
+				context = text.Escape(h.Context)
+			}
+			writeRun(b, run, context)
 		}
-		b.WriteByte('\n')
-		writeLines(b, "  ", h.Lines)
 	}
 }
 
-func writeLines(b *strings.Builder, indent string, lines []patch.Line) {
+// runs splits lines into the runs of changed lines that stand together: a
+// patch run starts a run, and so do a gap in the numbers and a removed line
+// after an added one.
+func runs(lines []patch.Line) [][]patch.Line {
+	var out [][]patch.Line
+	for i, l := range lines {
+		if i > 0 {
+			prev := lines[i-1]
+			if !l.Start && (prev.Added == l.Added && l.Num == prev.Num+1 || !prev.Added && l.Added) {
+				out[len(out)-1] = append(out[len(out)-1], l)
+				continue
+			}
+		}
+		out = append(out, []patch.Line{l})
+	}
+	return out
+}
+
+// writeRun writes the line of a run, as git does for a hunk without context
+// lines, and then its lines. A side with no lines has no range, and a count
+// of 1 is left out.
+func writeRun(b *strings.Builder, run []patch.Line, context string) {
+	var old, added []patch.Line
+	for _, l := range run {
+		if l.Added {
+			added = append(added, l)
+		} else {
+			old = append(old, l)
+		}
+	}
+	b.WriteString("@@")
+	if len(old) > 0 {
+		b.WriteString(" -" + span(old))
+	}
+	if len(added) > 0 {
+		b.WriteString(" +" + span(added))
+	}
+	b.WriteString(" @@")
+	if context != "" {
+		b.WriteString(" " + context)
+	}
+	b.WriteByte('\n')
+	writeLines(b, run)
+}
+
+func span(lines []patch.Line) string {
+	if len(lines) == 1 {
+		return strconv.Itoa(lines[0].Num)
+	}
+	return strconv.Itoa(lines[0].Num) + "," + strconv.Itoa(len(lines))
+}
+
+func writeLines(b *strings.Builder, lines []patch.Line) {
 	for _, l := range lines {
 		sign := "-"
 		if l.Added {
 			sign = "+"
 		}
-		b.WriteString(indent + sign + strconv.Itoa(l.Num) + "\t" + text.Escape(l.Text) + "\n")
+		b.WriteString(sign + text.Escape(l.Text) + "\n")
 	}
 }
 

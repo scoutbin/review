@@ -108,11 +108,15 @@ spine adds `--json`, `--no-color` and `-h`. Every command takes `--root`. `summa
 ### diff
 
 - Groups changes by file, then by changed symbol in source order.
-- Each symbol shows its status (`added`, `removed`, `modified`), kind, container, name and signature, and the changed lines inside it.
+- A file line (`path (status)`) starts each file. A symbol header follows at the same column, with its status (`added`, `removed`, `modified`), kind, container, name and signature, and for a modified or added function the cyclomatic value when it changed (section 7). Lines carry only their `+` or `-` prefix and the text, and nothing is indented. A line of structure never starts with `+` or `-`, so a line that does is a changed line.
+- The changed lines are in runs, each led by a hunk line in the style of `git diff -U0`: `@@ -<old start>[,<count>] +<new start>[,<count>] @@`. A count of 1 is left out, and a run with only removed or only added lines has only that side. A run is the changed lines that stand together, so a reader can count lines, and the line numbers are read from the hunk line and counted down. Removed lines are numbered in the base and added lines in the head.
+- A patch from stdin, and a file without symbols, show the hunk lines of the patch, with the function name git gives after `@@` for the first run of a hunk.
 - A removed symbol shows its signature and line range, not its body.
 - A deleted file shows its path and line count, not its body.
-- Files that do not parse or have no symbols show plain hunks.
+- An added file shows its lines in one run and no symbols: the lines are all new, and `summary --all` lists its symbols.
+- Files that do not parse show plain hunks.
 - Lines of a modified symbol that lie outside any changed hunk are not shown.
+- Text spends bytes only on the changed lines, the hunk lines and one line for each file and symbol. JSON keeps a number on every line.
 
 ### summary
 

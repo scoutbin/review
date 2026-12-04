@@ -78,7 +78,7 @@ func TestUnchangedFunctionsLeaveTheComplexityOutput(t *testing.T) {
 		}
 	}
 	all := r.run(t, "summary", "--all", "HEAD~1..HEAD").stdout
-	if want := "  modified function a.go:82 Edited(a int) int  cyclomatic 3 -> 3, nesting 1 -> 1\n"; !strings.Contains(all, want) {
+	if want := "modified function a.go:82 Edited(a int) int  cyclomatic 3 -> 3, nesting 1 -> 1\n"; !strings.Contains(all, want) {
 		t.Errorf("lacks %q:\n%s", want, all)
 	}
 	if strings.Contains(r.run(t, "diff", "HEAD~1..HEAD").stdout, "cyclomatic") {
@@ -93,7 +93,7 @@ func TestDiffHeaderShowsAChangedCyclomatic(t *testing.T) {
 	r := commitPair(t, map[string]string{"a.go": goHeader + ifs("F", 2) + ifs("Gone", 3)},
 		map[string]string{"a.go": goHeader + ifs("F", 4) + ifs("New", 5) + ifs("Plain", 0)}, nil, nil)
 	out := r.run(t, "diff", "HEAD~1..HEAD").stdout
-	for _, want := range []string{"  modified function F(a int) int  cyclomatic 3 -> 5\n", "  added function New(a int) int  cyclomatic 6\n", "  added function Plain(a int) int\n"} {
+	for _, want := range []string{"modified function F(a int) int  cyclomatic 3 -> 5\n", "added function New(a int) int  cyclomatic 6\n", "added function Plain(a int) int\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
 		}
@@ -182,5 +182,35 @@ func TestComplexityOutputIsDeterministic(t *testing.T) {
 				t.Fatalf("%v differs between runs", args)
 			}
 		}
+	}
+}
+
+func TestDiffRunsKeepTheirOwnHeaders(t *testing.T) {
+	fn := func(body ...string) string {
+		return "package a\n\nfunc F(a int) int {\n\t" + strings.Join(body, "\n\t") + "\n\treturn a\n}\n"
+	}
+	base := fn("a = 1", "a = 2", "a = 3", "a = 4", "a = 5", "a = 6")
+	testcases := []struct {
+		name string
+		head string
+		want string
+	}{
+		{"a removal and a distant addition stay two runs", fn("a = 1", "a = 3", "a = 4", "a = 5", "a = 6", "a = 7"),
+			"modified function F(a int) int\n@@ -5 @@\n-\ta = 2\n@@ +9 @@\n+\ta = 7\n"},
+		{"a replacement is one run", fn("a = 1", "a = 2", "b = 3", "a = 4", "a = 5", "a = 6"),
+			"@@ -6 +6 @@\n-\ta = 3\n+\tb = 3\n"},
+		{"a longer replacement counts both sides", fn("a = 1", "a = 2", "b = 3", "b = 4", "b = 5", "a = 6"),
+			"@@ -6,3 +6,3 @@\n-\ta = 3\n-\ta = 4\n-\ta = 5\n+\tb = 3\n+\tb = 4\n+\tb = 5\n"},
+		{"added lines count", fn("a = 1", "a = 2", "a = 3", "a = 4", "a = 5", "a = 6", "a = 7", "a = 8"),
+			"@@ +10,2 @@\n+\ta = 7\n+\ta = 8\n"},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := commitPair(t, map[string]string{"a.go": base}, map[string]string{"a.go": tc.head}, nil, nil)
+			out := r.run(t, "diff", "HEAD~1..HEAD").stdout
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("lacks %q:\n%s", tc.want, out)
+			}
+		})
 	}
 }
