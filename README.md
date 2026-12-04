@@ -163,24 +163,36 @@ Outputs: `version` (the installed tag) and `path` (the absolute path of the exec
 
 ## Pull request comment
 
-`--comment` on `summary` writes the brief as a markdown comment body: a hidden marker line, then the text in a code fence so paths and symbol names from the pull request render as plain text. review does not post it and never touches the network or a token. Pipe it into `gh`:
+`--comment` on `summary` writes the brief as a markdown comment body: a hidden marker line, then the text in a code fence so paths and symbol names from the pull request render as plain text. review does not post it and never touches the network or a token. Pipe it into `gh` to comment as yourself:
 
 ```sh
 review summary --comment main...HEAD | gh pr comment 123 --edit-last --create-if-none --body-file -
 ```
 
-In GitHub Actions, run it on `pull_request` with `permissions: contents: read, pull-requests: write`:
+In GitHub Actions, the comment action posts it as `github-actions[bot]`, one comment per pull request, updated in place. Run `scoutbin/review` first so review is on PATH:
 
 ```yaml
-- uses: scoutbin/review@<ref>
-- run: review summary --comment "origin/$BASE...HEAD" | gh pr comment "$PR" --edit-last --create-if-none --body-file -
-  env:
-    BASE: ${{ github.base_ref }}
-    PR: ${{ github.event.pull_request.number }}
-    GH_TOKEN: ${{ github.token }}
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit>
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: scoutbin/review@<commit>
+      - uses: scoutbin/review/comment@<commit>
 ```
 
-Check out with `fetch-depth: 0` so the base branch is present. Do not use `pull_request_target` with a checkout of the pull request head. The body is capped at 60,000 bytes and ends with a line counting what was left out. See [SPEC.md](SPEC.md) section 8.
+The action reviews `<base sha>...<head sha>` of the pull request, so the checkout needs both commits. It supports `pull_request` only and fails on any other event: `pull_request_target` gives a write token to a workflow next to untrusted code. Inputs: `all` (default `false`, as `--all`), `token` (default `github.token`, passed to `gh` only, never to review) and `author` (the login whose comment is updated, default `github-actions[bot]`; set it when another token posts). Outputs: `comment-id` and `action` (`created`, `updated`, `unchanged` or `skipped`).
+
+The existing comment is the first one written by `author` whose body starts with the marker line, so a comment that only copies the marker is never edited. When its body already equals the new one, nothing is written. The brief is also added to the job summary. On pull requests from forks the token is read-only: the action prints a notice and leaves the brief in the job summary.
+
+The body is capped at 60,000 bytes and ends with a line counting what was left out. See [SPEC.md](SPEC.md) section 8.
 
 ## Feedback
 

@@ -425,13 +425,15 @@ look at:
 ```
 ````
 
-Post or update the comment with `gh`:
+Post or update the comment as the local user with `gh`:
 
 ```sh
 review summary --comment main...HEAD | gh pr comment 123 --edit-last --create-if-none --body-file -
 ```
 
-`--edit-last` edits the last comment of the current user, so it replaces any earlier comment of that user, not only the brief. A GitHub Actions step:
+`--edit-last` edits the last comment of the current user, so it replaces any earlier comment of that user, not only the brief.
+
+In GitHub Actions, the composite action `comment/action.yml` posts the comment as `github-actions[bot]`. review stays free of the network and of tokens: the action runs `review summary --comment` and calls `gh`, and the token reaches `gh` only.
 
 ```yaml
 on: pull_request
@@ -447,16 +449,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: scoutbin/review@<commit>
-      - run: review summary --comment "origin/$BASE...HEAD" | gh pr comment "$PR" --edit-last --create-if-none --body-file -
-        env:
-          BASE: ${{ github.base_ref }}
-          PR: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
+      - uses: scoutbin/review/comment@<commit>
 ```
 
-Pin actions to a commit and pass event data through `env`, never as `${{ }}` inside `run:`.
+- The action does not install review. If `review` is not on PATH it fails.
+- Only `pull_request` is supported. Any other event, `pull_request_target` included, fails: it gives a write token to a workflow next to untrusted code.
+- The range is `<base sha>...<head sha>` of the pull request, so the checkout needs both (`fetch-depth: 0`).
+- Inputs: `all` (default `false`), `token` (default `github.token`) and `author` (default `github-actions[bot]`). Outputs: `comment-id` and `action`, one of `created`, `updated`, `unchanged`, `skipped`.
+- Exit 0 and 1 of review both post. Exit 2 fails the step.
+- The existing comment is the first one whose author is `author` and whose first line is the marker. The marker alone never matches. A different body is sent with PATCH, an equal body is left alone, no match is created with POST. The body is read from a file by `gh`, never interpolated into a command.
+- The body is always appended to the job summary.
+- On a pull request from a fork the token is read-only. The action prints a notice, makes no API call and leaves the brief in the job summary.
 
-Use `pull_request`. Never use `pull_request_target` with a checkout of the pull request head: it runs untrusted code with a write token. On pull requests from forks the token is read-only and `gh` fails.
+Pin actions to a commit and pass event data through `env`, never as `${{ }}` inside `run:`.
 
 ## 9. Determinism
 

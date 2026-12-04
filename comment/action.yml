@@ -1,0 +1,43 @@
+name: Comment the review brief
+description: "Posts the review brief on a pull request as one comment that is updated in place. Run scoutbin/review before it so review is on PATH, and check out with fetch-depth: 0. Only the pull_request event is supported."
+author: "scoutbin"
+
+inputs:
+  all:
+    description: Include every changed file, as review summary --all.
+    required: false
+    default: "false"
+  token:
+    description: GitHub token that posts the comment. It is passed to gh only, never to review.
+    required: false
+    default: ${{ github.token }}
+  author:
+    description: Login whose comment is updated. Set it when a token other than the default one posts the comment.
+    required: false
+    default: github-actions[bot]
+
+outputs:
+  comment-id:
+    description: Id of the created or updated comment. Empty when the action is skipped.
+    value: ${{ steps.comment.outputs.comment-id }}
+  action:
+    description: created, updated, unchanged or skipped.
+    value: ${{ steps.comment.outputs.action }}
+
+runs:
+  using: composite
+  steps:
+    - name: Comment the brief
+      id: comment
+      shell: bash
+      run: bash "$ACTION_PATH/comment.sh"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        INPUT_ALL: ${{ inputs.all }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_AUTHOR: ${{ inputs.author }}
