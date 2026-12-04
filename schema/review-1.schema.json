@@ -291,12 +291,16 @@
                 "testFiles": { "type": "integer", "minimum": 0 },
                 "otherFiles": { "type": "integer", "minimum": 0 },
                 "alongside": { "type": "boolean" },
-                "deleted": { "type": "integer", "minimum": 0, "description": "How many of testFiles are deleted." }
+                "deleted": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many of testFiles are deleted."
+                }
               }
             },
             "lookAt": {
               "type": "array",
-              "description": "What a reviewer looks at first, ranked: untracked files, sensitive files, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
+              "description": "What a reviewer looks at first, ranked: untracked files, sensitive files with the notable dependency changes of their manifests, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
               "items": {
                 "type": "object",
                 "required": ["fact", "path", "detail"],
@@ -312,7 +316,8 @@
                       "large-function",
                       "large-file",
                       "untracked",
-                      "sensitive"
+                      "sensitive",
+                      "dependency"
                     ]
                   },
                   "path": {
@@ -360,6 +365,48 @@
                         "submodule"
                       ]
                     }
+                  },
+                  "dependencies": {
+                    "type": "array",
+                    "description": "The dependency changes inside a manifest that was read on both sides and parsed, sorted by scope, name and change. Empty when nothing changed. Absent for a patch, for a manifest that is not supported and for one that was not parsed.",
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "change", "scope"],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "The package or module, normalised for Python. For a script its name, for an override the path of keys, for a Go replace the replaced module."
+                        },
+                        "change": { "enum": ["added", "removed", "changed"] },
+                        "from": {
+                          "type": "string",
+                          "description": "The version or spec before. Absent when added."
+                        },
+                        "to": {
+                          "type": "string",
+                          "description": "The version or spec after. Absent when removed."
+                        },
+                        "scope": {
+                          "type": "string",
+                          "description": "Where the entry stands: require, indirect, replace, exclude, go or toolchain for go.mod; dependencies, devDependencies, peerDependencies, optionalDependencies, bundleDependencies, overrides, resolutions, pnpm.overrides or script for package.json; a Cargo table such as dependencies, target.<cfg>.dependencies or patch.<registry>; dependencies, optional-dependencies.<extra>, dependency-groups.<group>, build-system.requires, poetry.*, tool.uv.* for pyproject.toml; requirements, editable, include, index or option for requirements files."
+                        },
+                        "source": {
+                          "enum": [
+                            "git",
+                            "url",
+                            "path",
+                            "alias",
+                            "alt-registry",
+                            "workspace"
+                          ],
+                          "description": "Where the dependency comes from when it is not the default registry. Absent for a registry."
+                        }
+                      }
+                    }
+                  },
+                  "dependenciesNotParsed": {
+                    "const": true,
+                    "description": "Set when a supported manifest could not be read or parsed on one side, was over the size or entry limit, or came after the first 50 manifests of the change."
                   }
                 }
               }
