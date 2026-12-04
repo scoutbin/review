@@ -87,9 +87,9 @@ func TestLocalScopesDiffOfAFileStagedAndModified(t *testing.T) {
 		flag string
 		want string
 	}{
-		{"--uncommitted", "d.go (modified)\n@@ +4 @@ func D() {}\n+\n@@ +6 @@\n+\nadded function D1()\n@@ +5 @@\n+func D1() {}\nadded function D2()\n@@ +7 @@\n+func D2() {}\n"},
-		{"--staged", "d.go (modified)\n@@ +4 @@ func D() {}\n+\nadded function D1()\n@@ +5 @@\n+func D1() {}\n"},
-		{"--unstaged", "d.go (modified)\n@@ +6 @@ func D1() {}\n+\nadded function D2()\n@@ +7 @@\n+func D2() {}\n"},
+		{"--uncommitted", "d.go (modified)\n@@ -3 +3,2 @@ package a\n func D() {}\n+\n@@ +6 @@\n+\nadded function D1()\n@@ +5 @@\n+func D1() {}\nadded function D2()\n@@ +7 @@\n+func D2() {}\n"},
+		{"--staged", "d.go (modified)\n@@ -3 +3,2 @@ package a\n func D() {}\n+\nadded function D1()\n@@ +5 @@\n+func D1() {}\n"},
+		{"--unstaged", "d.go (modified)\n@@ -5 +5,2 @@ func D() {}\n func D1() {}\n+\nadded function D2()\n@@ +7 @@\n+func D2() {}\n"},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.flag, func(t *testing.T) {

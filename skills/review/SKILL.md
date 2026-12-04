@@ -6,7 +6,7 @@ compatibility: Requires the review CLI (brew install scoutbin/tap/review or npm 
 ---
 
 - `review summary <scope>` - the brief: counts, a ranked look-at list, API, tests and complexity. Start here.
-- `review diff <scope>` - only the changed lines, grouped by file and symbol, without context. Run it for the files and symbols the brief points at.
+- `review diff <scope>` - the changed lines with one context line around each run, grouped by file and symbol. Run it for the files and symbols the brief points at.
 - `<scope>` is `--uncommitted` (work in progress), `--staged` (before committing) or `A...B` (a PR, for example `origin/main...HEAD`). `A..B` compares two commits.
 
 Always pass a scope or a range. Bare `review` reads stdin when stdin is a pipe or a file, and in agent harnesses it often is, so the call would read a patch that is not there. A scope flag or `--root <dir>` makes review read the repository.

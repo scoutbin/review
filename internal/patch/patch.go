@@ -47,6 +47,8 @@ type File struct {
 
 // Hunk is one changed region. Context is the text git puts after the second
 // @@, usually the enclosing function. Lines holds the changed lines only.
+// OldStart and NewStart name the first line shown, which is the context line
+// before the first run when it has one.
 type Hunk struct {
 	OldStart int
 	NewStart int
@@ -59,12 +61,26 @@ type Hunk struct {
 // line of a run: the changed lines of a hunk with no unchanged line between
 // them. A removed line after an added one starts a run too. NoNewline is set
 // where the patch marks the line as the end of its file without a newline.
+//
+// Before is the unchanged line just above a run, set on its first line, and
+// After the one just below it, set on its last line. Of the context a patch
+// holds only these two are kept. A context line is never a changed line: it is
+// not in Hunk.Lines.
 type Line struct {
 	Added     bool
 	Start     bool
 	NoNewline bool
 	Num       int
 	Text      string
+	Before    *Context
+	After     *Context
+}
+
+// Context is an unchanged line, with its number in the old and the new file.
+type Context struct {
+	Old, New  int
+	Text      string
+	NoNewline bool
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$`)
@@ -224,6 +240,7 @@ func (p *parser) hunk(line string) error {
 	oldNum, newNum := h.OldStart, h.NewStart
 	start, last := true, byte(' ')
 	changed := false
+	var ctx, before *Context
 	for oldLeft > 0 || newLeft > 0 {
 		l, ok := p.next()
 		if !ok {
@@ -235,40 +252,53 @@ func (p *parser) hunk(line string) error {
 		}
 		switch {
 		case kind == ' ' && oldLeft > 0 && newLeft > 0:
+			ctx = &Context{Old: oldNum, New: newNum}
+			if l != "" {
+				ctx.Text = l[1:]
+			}
+			if changed {
+				h.Lines[len(h.Lines)-1].After = ctx
+			}
 			oldLeft--
 			newLeft--
 			oldNum++
 			newNum++
-			start, changed = true, false
+			start, changed, before = true, false, ctx
 		case kind == '-' && oldLeft > 0:
-			h.Lines = append(h.Lines, Line{Start: start || last == '+', Num: oldNum, Text: l[1:]})
+			h.Lines = append(h.Lines, Line{Start: start || last == '+', Num: oldNum, Text: l[1:], Before: before})
 			oldLeft--
 			oldNum++
-			start, last, changed = false, kind, true
+			start, last, changed, before = false, kind, true, nil
 		case kind == '+' && newLeft > 0:
-			h.Lines = append(h.Lines, Line{Added: true, Start: start, Num: newNum, Text: l[1:]})
+			h.Lines = append(h.Lines, Line{Added: true, Start: start, Num: newNum, Text: l[1:], Before: before})
 			newLeft--
 			newNum++
-			start, last, changed = false, kind, true
+			start, last, changed, before = false, kind, true, nil
 		case kind == '\\':
-			h.markNoNewline(changed)
+			h.markNoNewline(changed, ctx)
 		default:
 			return fmt.Errorf("line %d: unexpected line in hunk", p.line)
 		}
 	}
 	if strings.HasPrefix(p.peek(), `\`) {
 		p.next()
-		h.markNoNewline(changed)
+		h.markNoNewline(changed, ctx)
+	}
+	if len(h.Lines) > 0 && h.Lines[0].Before != nil {
+		h.OldStart, h.NewStart = h.Lines[0].Before.Old, h.Lines[0].Before.New
 	}
 	p.cur.Hunks = append(p.cur.Hunks, h)
 	return nil
 }
 
-// markNoNewline flags the last line of h when the marker follows a changed
-// line. After a context line the marker has nothing to flag.
-func (h *Hunk) markNoNewline(changed bool) {
-	if changed {
+// markNoNewline flags the line the marker follows: the last changed line, or
+// ctx when a context line came after it.
+func (h *Hunk) markNoNewline(changed bool, ctx *Context) {
+	switch {
+	case changed:
 		h.Lines[len(h.Lines)-1].NoNewline = true
+	case ctx != nil:
+		ctx.NoNewline = true
 	}
 }
 

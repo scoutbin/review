@@ -84,7 +84,7 @@ func (a *app) commands() []*cli.Command {
 		},
 		{
 			Name:    "diff",
-			Summary: "Show the changed lines of a change, grouped by symbol, without context",
+			Summary: "Show the changed lines of a change, grouped by symbol, with one context line around each run",
 			Args:    rangeArg,
 			Flags:   slices.Concat(rootFlag, scopeFlags),
 			Run: func(c *cli.Context) error {

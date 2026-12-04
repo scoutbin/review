@@ -221,7 +221,7 @@ func TestWorkingTreeDiffShowsUntrackedFilesAsAdded(t *testing.T) {
 	}
 	got := r.run(t, "diff").stdout
 	for _, want := range []string{
-		"a.go (modified)\n@@ +4 @@ func A() {}\n+\nadded function B()\n@@ +5 @@\n+func B() {}\n",
+		"a.go (modified)\n@@ -3 +3,2 @@ package a\n func A() {}\n+\nadded function B()\n@@ +5 @@\n+func B() {}\n",
 		"u.txt (added)\n@@ +1,2 @@\n+x\n+y\n",
 		"empty.txt (added)\n",
 		"staged.go (added)\n",

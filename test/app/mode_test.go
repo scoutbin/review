@@ -5,13 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-func (r *repo) chmod(path string, mode os.FileMode) {
+// makeExecutable sets the executable bit. Windows has no such bit on disk, so
+// git is told directly and records the mode in the index.
+func (r *repo) makeExecutable(path string) {
 	r.t.Helper()
-	if err := os.Chmod(filepath.Join(r.dir, path), mode); err != nil {
+	if runtime.GOOS == "windows" {
+		r.git("add", "--chmod=+x", path)
+		return
+	}
+	if err := os.Chmod(filepath.Join(r.dir, path), 0o755); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -46,17 +53,17 @@ func TestModesAreShown(t *testing.T) {
 	}{
 		{"added executable", func(r *repo) {
 			r.write("run.sh", "#!/bin/sh\n")
-			r.chmod("run.sh", 0o755)
+			r.makeExecutable("run.sh")
 		}, "run.sh (added, executable)\n", "  run.sh (executable)", jsonFile{"run.sh", "added", "", "100755"}},
 		{"added symlink", func(r *repo) {
 			r.symlink("/etc/passwd", "link")
 		}, "link (added, symlink)\n@@ +1 @@\n+/etc/passwd\n\\ No newline at end of file\n", "  link (symlink)", jsonFile{"link", "added", "", "120000"}},
 		{"mode only", func(r *repo) {
-			r.chmod("tool.sh", 0o755)
+			r.makeExecutable("tool.sh")
 		}, "tool.sh (mode 100644 -> 100755)\n", "  tool.sh (mode 100644 -> 100755)", jsonFile{"tool.sh", "mode", "100644", "100755"}},
 		{"mode and content", func(r *repo) {
 			r.write("tool.sh", "echo 2\n")
-			r.chmod("tool.sh", 0o755)
+			r.makeExecutable("tool.sh")
 		}, "tool.sh (modified, mode 100644 -> 100755)\n@@ -1 +1 @@\n-echo 1\n+echo 2\n", "  tool.sh (mode 100644 -> 100755) +1 -1", jsonFile{"tool.sh", "modified", "100644", "100755"}},
 		{"type change", func(r *repo) {
 			if err := os.Remove(filepath.Join(r.dir, "tool.sh")); err != nil {
@@ -130,7 +137,7 @@ func TestNoNewlineMarker(t *testing.T) {
 	}{
 		{"newline added", "x", "x\n", "@@ -1 +1 @@\n-x\n" + marker + "+x\n", true, false},
 		{"newline removed", "x\n", "x", "@@ -1 +1 @@\n-x\n+x\n" + marker, false, true},
-		{"last line changed", "1\n2", "1\n3", "@@ -2 +2 @@\n-2\n" + marker + "+3\n" + marker, true, true},
+		{"last line changed", "1\n2", "1\n3", "@@ -1,2 +1,2 @@\n 1\n-2\n" + marker + "+3\n" + marker, true, true},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {

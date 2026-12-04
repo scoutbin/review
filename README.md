@@ -91,7 +91,7 @@ modified function encloses(outer, inner *symbols.Symbol) bool  cyclomatic 2 -> 4
 +	}
 ```
 
-`review diff` is the drill-down. It prints only the changed lines, grouped by file and then by changed symbol, with no context lines. A removed symbol shows its signature, and a deleted file shows its line count. Files without a grammar show plain hunks. A modified function shows `cyclomatic B -> A` when its complexity changed.
+`review diff` is the drill-down. It prints the changed lines, grouped by file and then by changed symbol, with one context line above and below each run of changed lines. A removed symbol shows its signature, and a deleted file shows its line count. Files without a grammar show plain hunks. A modified function shows `cyclomatic B -> A` when its complexity changed.
 
 `review summary` is the brief, and bare `review` runs it. `--all` lists every fact to look at, every file, changed symbol and API change, and every changed function with its complexity before and after.
 

@@ -134,6 +134,7 @@ type diffLine struct {
 	Line      int    `json:"line"`
 	Text      string `json:"text"`
 	NoNewline bool   `json:"noNewline,omitempty"`
+	Context   bool   `json:"context,omitempty"`
 }
 
 type summaryResults struct {
@@ -264,12 +265,17 @@ func DiffJSON(src any, c change.Change) []byte {
 
 func jsonLines(lines []patch.Line) []diffLine {
 	out := []diffLine{}
-	for _, l := range lines {
-		kind := "removed"
-		if l.Added {
-			kind = "added"
+	for _, rows := range hunkRows(lines) {
+		for _, r := range rows {
+			l := diffLine{Kind: "removed", Line: r.old, Text: r.text, NoNewline: r.noNewline}
+			switch r.sign {
+			case '+':
+				l.Kind, l.Line = "added", r.new
+			case ' ':
+				l.Kind, l.Line, l.Context = "context", r.new, true
+			}
+			out = append(out, l)
 		}
-		out = append(out, diffLine{Kind: kind, Line: l.Num, Text: l.Text, NoNewline: l.NoNewline})
 	}
 	return out
 }

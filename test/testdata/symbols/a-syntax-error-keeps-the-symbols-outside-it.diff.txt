@@ -1,5 +1,7 @@
 a.go (modified)
 modified function Good() int
-@@ -4 +4 @@
+@@ -3,3 +3,3 @@
+ func Good() int {
 -	return 1
 +	return 11
+ }

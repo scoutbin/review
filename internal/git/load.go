@@ -16,7 +16,7 @@ import (
 // diffArgs fix the format of the diff. A flag stands for each setting that a
 // user could change, so the output of a range is the same on every machine.
 var diffArgs = []string{
-	"diff", "--no-ext-diff", "--no-textconv", "--histogram", "-U0", "--find-renames",
+	"diff", "--no-ext-diff", "--no-textconv", "--histogram", "-U1", "--find-renames",
 	"--no-color", "--no-relative", "--full-index", "--indent-heuristic", "--inter-hunk-context=0",
 	"--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty", "--submodule=short",
 	"-O" + os.DevNull,

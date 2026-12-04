@@ -104,12 +104,19 @@
       "type": "object",
       "required": ["kind", "line", "text"],
       "properties": {
-        "kind": { "enum": ["added", "removed"] },
-        "line": { "type": "integer" },
+        "kind": { "enum": ["added", "removed", "context"] },
+        "line": {
+          "type": "integer",
+          "description": "The number in the base for a removed line, and in the head for an added or a context line."
+        },
         "text": { "type": "string" },
         "noNewline": {
           "type": "boolean",
           "description": "Set when the line ends its file without a newline. Absent otherwise."
+        },
+        "context": {
+          "type": "boolean",
+          "description": "Set on an unchanged line shown above or below a run of changed lines, which has kind context. Absent on a changed line."
         }
       }
     },
@@ -197,7 +204,7 @@
                         },
                         "changes": {
                           "type": "array",
-                          "description": "The changed lines inside the symbol. Empty for a removed symbol.",
+                          "description": "The changed lines inside the symbol, with the context lines around each run. Empty for a removed symbol.",
                           "items": { "$ref": "#/$defs/line" }
                         }
                       }

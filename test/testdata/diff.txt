@@ -6,12 +6,14 @@ skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary
   vendor/github.com/c/d/d.go  vendored, +1 -0
 docs/old.md -> docs/guide.md (renamed)
 internal/auth/session.go (modified)
-@@ -43 +43,4 @@ func (s *Store) NewSession(user string) (*Session, error) {
+@@ -42,3 +42,6 @@ func (s *Store) NewSession(user string) (*Session, error) {
+ 	}
 -	tok := newToken()
 +	tok, err := newToken()
 +	if err != nil {
 +		return nil, err
 +	}
+ 	return &Session{User: user, Token: tok}, nil
 @@ +92,3 @@ func parseToken(raw string) (string, bool) {
 +func trim(raw string) string {
 +	return strings.TrimSpace(raw)

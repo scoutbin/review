@@ -41,8 +41,8 @@ func DiffText(header string, c change.Change) string {
 			}
 			b.WriteString(cyclomaticNote(sym.Complexity))
 			b.WriteByte('\n')
-			for _, run := range runs(sym.Lines) {
-				writeRun(&b, run, "")
+			for _, rows := range hunkRows(sym.Lines) {
+				writeHunk(&b, rows, "")
 			}
 		}
 	}
@@ -51,25 +51,26 @@ func DiffText(header string, c change.Change) string {
 
 func writeHunks(b *strings.Builder, hunks []patch.Hunk) {
 	for _, h := range hunks {
-		for i, run := range runs(h.Lines) {
+		for i, rows := range hunkRows(h.Lines) {
 			context := ""
 			if i == 0 && h.Context != "" {
 				context = text.Escape(h.Context)
 			}
-			writeRun(b, run, context)
+			writeHunk(b, rows, context)
 		}
 	}
 }
 
 // runs splits lines into the runs of changed lines that stand together: a
 // patch run starts a run, and so do a gap in the numbers and a removed line
-// after an added one.
+// after an added one. A line with context below it ends its run, so lines that
+// a symbol filter made neighbours stay apart.
 func runs(lines []patch.Line) [][]patch.Line {
 	var out [][]patch.Line
 	for i, l := range lines {
 		if i > 0 {
 			prev := lines[i-1]
-			if !l.Start && (prev.Added == l.Added && l.Num == prev.Num+1 || !prev.Added && l.Added) {
+			if !l.Start && prev.After == nil && (prev.Added == l.Added && l.Num == prev.Num+1 || !prev.Added && l.Added) {
 				out[len(out)-1] = append(out[len(out)-1], l)
 				continue
 			}
@@ -79,54 +80,102 @@ func runs(lines []patch.Line) [][]patch.Line {
 	return out
 }
 
-// writeRun writes the line of a run, as git does for a hunk without context
-// lines, and then its lines. A side with no lines has no range, and a count
-// of 1 is left out.
-func writeRun(b *strings.Builder, run []patch.Line, context string) {
-	var old, added []patch.Line
-	for _, l := range run {
-		if l.Added {
-			added = append(added, l)
+// row is a line as it is shown: changed, or the unchanged line around a run.
+// Old and New are its numbers in each file, 0 where it is not in that file.
+type row struct {
+	sign      byte
+	old, new  int
+	text      string
+	noNewline bool
+}
+
+func contextRow(c *patch.Context) row {
+	return row{sign: ' ', old: c.Old, new: c.New, text: c.Text, noNewline: c.NoNewline}
+}
+
+func changedRow(l patch.Line) row {
+	if l.Added {
+		return row{sign: '+', new: l.Num, text: l.Text, noNewline: l.NoNewline}
+	}
+	return row{sign: '-', old: l.Num, text: l.Text, noNewline: l.NoNewline}
+}
+
+// hunkRows turns lines into the hunks to show. A run comes with the context
+// line on each side. Runs whose context lines touch or are the same line share
+// a hunk, as git joins them, and the shared line is shown once.
+func hunkRows(lines []patch.Line) [][]row {
+	var out [][]row
+	var last *patch.Context
+	for _, run := range runs(lines) {
+		before, after := run[0].Before, run[len(run)-1].After
+		if last != nil && before != nil && before.New <= last.New+1 {
+			if before.New > last.New {
+				out[len(out)-1] = append(out[len(out)-1], contextRow(before))
+			}
 		} else {
-			old = append(old, l)
+			out = append(out, nil)
+			if before != nil {
+				out[len(out)-1] = append(out[len(out)-1], contextRow(before))
+			}
+		}
+		for _, l := range run {
+			out[len(out)-1] = append(out[len(out)-1], changedRow(l))
+		}
+		if after != nil {
+			out[len(out)-1] = append(out[len(out)-1], contextRow(after))
+		}
+		last = after
+	}
+	return out
+}
+
+// writeHunk writes the line of a hunk, as git does, and then its rows. A side
+// with no rows has no range, and a count of 1 is left out.
+func writeHunk(b *strings.Builder, rows []row, context string) {
+	oldStart, oldCount, newStart, newCount := 0, 0, 0, 0
+	for _, r := range rows {
+		if r.old > 0 {
+			if oldCount == 0 {
+				oldStart = r.old
+			}
+			oldCount++
+		}
+		if r.new > 0 {
+			if newCount == 0 {
+				newStart = r.new
+			}
+			newCount++
 		}
 	}
 	b.WriteString("@@")
-	if len(old) > 0 {
-		b.WriteString(" -" + span(old))
+	if oldCount > 0 {
+		b.WriteString(" -" + span(oldStart, oldCount))
 	}
-	if len(added) > 0 {
-		b.WriteString(" +" + span(added))
+	if newCount > 0 {
+		b.WriteString(" +" + span(newStart, newCount))
 	}
 	b.WriteString(" @@")
 	if context != "" {
 		b.WriteString(" " + context)
 	}
 	b.WriteByte('\n')
-	writeLines(b, run)
-}
-
-func span(lines []patch.Line) string {
-	if len(lines) == 1 {
-		return strconv.Itoa(lines[0].Num)
-	}
-	return strconv.Itoa(lines[0].Num) + "," + strconv.Itoa(len(lines))
-}
-
-const noNewline = `\ No newline at end of file`
-
-func writeLines(b *strings.Builder, lines []patch.Line) {
-	for _, l := range lines {
-		sign := "-"
-		if l.Added {
-			sign = "+"
-		}
-		b.WriteString(sign + text.Escape(l.Text) + "\n")
-		if l.NoNewline {
+	for _, r := range rows {
+		b.WriteByte(r.sign)
+		b.WriteString(text.Escape(r.text) + "\n")
+		if r.noNewline {
 			b.WriteString(noNewline + "\n")
 		}
 	}
 }
+
+func span(start, count int) string {
+	if count == 1 {
+		return strconv.Itoa(start)
+	}
+	return strconv.Itoa(start) + "," + strconv.Itoa(count)
+}
+
+const noNewline = `\ No newline at end of file`
 
 var statusOrder = []patch.Status{patch.Modified, patch.Added, patch.Deleted, patch.Renamed, patch.ModeOnly}
 

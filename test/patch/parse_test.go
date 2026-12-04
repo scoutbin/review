@@ -17,7 +17,7 @@ func TestParse(t *testing.T) {
 		want  []patch.File
 	}{
 		{
-			name: "modified file keeps changed lines with numbers and drops context",
+			name: "modified file keeps changed lines with numbers and the nearest context line on each side",
 			patch: lines(
 				"diff --git a/main.go b/main.go",
 				"index 83db48f..bf2a3c1 100644",
@@ -38,14 +38,15 @@ func TestParse(t *testing.T) {
 				"\\ No newline at end of file",
 			),
 			want: []patch.File{{Path: "main.go", Status: patch.Modified, OldOID: "83db48f", NewOID: "bf2a3c1", OldMode: "100644", NewMode: "100644", Hunks: []patch.Hunk{
-				{OldStart: 3, NewStart: 3, Context: "func run() {", Lines: []patch.Line{
-					{Start: true, Num: 5, Text: "old"}, {Added: true, Num: 5, Text: "new"}, {Added: true, Num: 6, Text: "extra"},
+				{OldStart: 4, NewStart: 4, Context: "func run() {", Lines: []patch.Line{
+					{Start: true, Num: 5, Text: "old", Before: &patch.Context{Old: 4, New: 4, Text: "b"}}, {Added: true, Num: 5, Text: "new"},
+					{Added: true, Num: 6, Text: "extra", After: &patch.Context{Old: 6, New: 7, Text: "c"}},
 				}},
 				{OldStart: 20, NewStart: 21, Lines: []patch.Line{{Start: true, NoNewline: true, Num: 20, Text: "x"}, {Added: true, NoNewline: true, Num: 21, Text: "y"}}},
 			}}},
 		},
 		{
-			name: "the no newline marker flags only the changed line before it",
+			name: "the no newline marker flags the changed or context line before it",
 			patch: lines(
 				"diff --git a/f b/f",
 				"--- a/f",
@@ -61,8 +62,8 @@ func TestParse(t *testing.T) {
 				"\\ No newline at end of file",
 			),
 			want: []patch.File{{Path: "f", Status: patch.Modified, Hunks: []patch.Hunk{
-				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b"}}},
-				{OldStart: 9, NewStart: 9, Lines: []patch.Line{{Added: true, Start: true, NoNewline: true, Num: 10, Text: "e"}}},
+				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "a"}, {Added: true, Num: 1, Text: "b", After: &patch.Context{Old: 2, New: 2, Text: "c", NoNewline: true}}}},
+				{OldStart: 9, NewStart: 9, Lines: []patch.Line{{Added: true, Start: true, NoNewline: true, Num: 10, Text: "e", Before: &patch.Context{Old: 9, New: 9, Text: "d"}}}},
 			}}},
 		},
 		{
@@ -226,7 +227,7 @@ func TestParse(t *testing.T) {
 			),
 			want: []patch.File{
 				{Path: "new/a.txt", Status: patch.Modified, Hunks: []patch.Hunk{
-					{OldStart: 1, NewStart: 1, Context: "section", Lines: []patch.Line{{Start: true, Num: 2, Text: "one"}, {Added: true, Num: 2, Text: "two"}}},
+					{OldStart: 1, NewStart: 1, Context: "section", Lines: []patch.Line{{Start: true, Num: 2, Text: "one", Before: &patch.Context{Old: 1, New: 1, Text: "keep"}}, {Added: true, Num: 2, Text: "two"}}},
 				}},
 				{Path: "new/b.txt", Status: patch.Added, Hunks: []patch.Hunk{{NewStart: 1, Lines: []patch.Line{{Added: true, Start: true, Num: 1, Text: "fresh"}}}}},
 				{Path: "old/c.txt", Status: patch.Deleted, Hunks: []patch.Hunk{{OldStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "stale"}}}}},
@@ -253,7 +254,7 @@ func TestParse(t *testing.T) {
 				"2.40.0",
 			),
 			want: []patch.File{{Path: "f", Status: patch.Modified, Hunks: []patch.Hunk{
-				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "-- a"}, {Added: true, Num: 1, Text: "++ b"}}},
+				{OldStart: 1, NewStart: 1, Lines: []patch.Line{{Start: true, Num: 1, Text: "-- a"}, {Added: true, Num: 1, Text: "++ b", After: &patch.Context{Old: 2, New: 2, Text: "same"}}}},
 			}}},
 		},
 		{name: "empty input has no files", patch: "", want: nil},
@@ -295,6 +296,69 @@ func TestParseErrors(t *testing.T) {
 			_, err := patch.Parse(tc.patch)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseKeepsTheContextLineNearestEachRun(t *testing.T) {
+	testcases := []struct {
+		name      string
+		hunk      []string
+		oldStart  int
+		newStart  int
+		wantLines []patch.Line
+	}{
+		{
+			name:     "three lines of context are reduced to one on each side",
+			hunk:     []string{"@@ -3,7 +3,7 @@", " a", " b", " c", "-x", "+y", " d", " e", " f"},
+			oldStart: 5, newStart: 5,
+			wantLines: []patch.Line{
+				{Start: true, Num: 6, Text: "x", Before: &patch.Context{Old: 5, New: 5, Text: "c"}},
+				{Added: true, Num: 6, Text: "y", After: &patch.Context{Old: 7, New: 7, Text: "d"}},
+			},
+		},
+		{
+			name:     "the line between two runs is the same context for both",
+			hunk:     []string{"@@ -1,5 +1,5 @@", " a", "-b", "+B", " c", "-d", "+D", " e"},
+			oldStart: 1, newStart: 1,
+			wantLines: []patch.Line{
+				{Start: true, Num: 2, Text: "b", Before: &patch.Context{Old: 1, New: 1, Text: "a"}},
+				{Added: true, Num: 2, Text: "B", After: &patch.Context{Old: 3, New: 3, Text: "c"}},
+				{Start: true, Num: 4, Text: "d", Before: &patch.Context{Old: 3, New: 3, Text: "c"}},
+				{Added: true, Num: 4, Text: "D", After: &patch.Context{Old: 5, New: 5, Text: "e"}},
+			},
+		},
+		{
+			name:     "a blank context line may have lost its space",
+			hunk:     []string{"@@ -1,2 +1,2 @@", "", "-b", "+B"},
+			oldStart: 1, newStart: 1,
+			wantLines: []patch.Line{
+				{Start: true, Num: 2, Text: "b", Before: &patch.Context{Old: 1, New: 1}},
+				{Added: true, Num: 2, Text: "B"},
+			},
+		},
+		{
+			name:     "context lines count in the new numbers after a removal",
+			hunk:     []string{"@@ -4,3 +4,2 @@", " a", "-b", " c"},
+			oldStart: 4, newStart: 4,
+			wantLines: []patch.Line{
+				{Start: true, Num: 5, Text: "b", Before: &patch.Context{Old: 4, New: 4, Text: "a"}, After: &patch.Context{Old: 6, New: 5, Text: "c"}},
+			},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			files, err := patch.Parse(lines(append([]string{"diff --git a/f b/f", "--- a/f", "+++ b/f"}, tc.hunk...)...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := files[0].Hunks[0]
+			if h.OldStart != tc.oldStart || h.NewStart != tc.newStart {
+				t.Errorf("hunk starts at %d,%d, want %d,%d", h.OldStart, h.NewStart, tc.oldStart, tc.newStart)
+			}
+			if !reflect.DeepEqual(h.Lines, tc.wantLines) {
+				t.Errorf("got  %+v\nwant %+v", h.Lines, tc.wantLines)
 			}
 		})
 	}
