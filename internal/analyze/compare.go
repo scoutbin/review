@@ -2,10 +2,15 @@ package analyze
 
 import (
 	"math"
+	"path"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/patch"
+	"github.com/scoutbin/syntax/lang/bash"
+	"github.com/scoutbin/syntax/lang/golang"
 	"github.com/scoutbin/syntax/symbols"
 )
 
@@ -42,7 +47,7 @@ type entity struct {
 // name, then gives each changed line to the innermost symbol that holds it,
 // on the side the line is numbered in. Symbols with the same key are matched
 // in order of appearance. A line outside every symbol stays in Outside.
-func Compare(file string, base, head []symbols.Symbol, hunks []patch.Hunk) Result {
+func Compare(file, langID string, base, head []symbols.Symbol, hunks []patch.Hunk) Result {
 	ents, ofBase, ofHead := match(base, head)
 	var res Result
 	for _, h := range hunks {
@@ -71,7 +76,7 @@ func Compare(file string, base, head []symbols.Symbol, hunks []patch.Hunk) Resul
 			res.Symbols = append(res.Symbols, s)
 			res.Refs = append(res.Refs, [2]int{e.base, e.head})
 			if !change.IsTest(file) {
-				res.API = append(res.API, apiOf(file, e, base, head)...)
+				res.API = append(res.API, apiOf(file, langID, e, base, head)...)
 			}
 		}
 	}
@@ -157,28 +162,90 @@ func describe(status string, s symbols.Symbol, lines []patch.Line) change.Symbol
 	}
 }
 
-// apiOf is the API change of an entity that changed: an exported symbol that
-// was added or removed, or that changed its signature or its export.
-func apiOf(file string, e entity, base, head []symbols.Symbol) []change.API {
+// apiOf is the API change of an entity that changed: a public symbol that was
+// added or removed, or that changed its signature or its publicness.
+func apiOf(file, langID string, e entity, base, head []symbols.Symbol) []change.API {
 	a := change.API{Path: file}
 	switch {
-	case e.head < 0 && base[e.base].Exported:
+	case e.head < 0 && isAPI(file, langID, base[e.base], base):
 		s := base[e.base]
 		a.Status, a.Line = change.SymbolRemoved, s.StartLine
 		return []change.API{fill(a, s)}
-	case e.base < 0 && head[e.head].Exported:
+	case e.base < 0 && isAPI(file, langID, head[e.head], head):
 		s := head[e.head]
 		a.Status, a.Line = change.SymbolAdded, s.StartLine
 		return []change.API{fill(a, s)}
 	case e.base >= 0 && e.head >= 0:
 		b, h := base[e.base], head[e.head]
-		if (b.Exported || h.Exported) && (b.Signature != h.Signature || b.Exported != h.Exported) {
+		pb, ph := isAPI(file, langID, b, base), isAPI(file, langID, h, head)
+		if (pb || ph) && (pb != ph || normalizeSignature(b.Signature) != normalizeSignature(h.Signature)) {
 			a.Status, a.Line, a.OldSignature = change.APIChanged, h.StartLine, b.Signature
 			return []change.API{fill(a, h)}
 		}
 	}
 	return nil
 }
+
+// isAPI reports whether s is public API of its file. Syntax marks a name
+// exported by its spelling alone, so this drops what the language keeps out of
+// reach: Bash scripts, Go internal packages, and members of an unexported
+// type. A container that is missing or ambiguous in the file does not count.
+func isAPI(file, langID string, s symbols.Symbol, side []symbols.Symbol) bool {
+	if !s.Exported || langID == bash.ID {
+		return false
+	}
+	if langID == golang.ID && slices.Contains(strings.Split(path.Dir(file), "/"), "internal") {
+		return false
+	}
+	if s.Container == "" {
+		return true
+	}
+	var owner *symbols.Symbol
+	for i, o := range side {
+		if o.Name != s.Container || !isTypeLike(o.Kind) {
+			continue
+		}
+		if owner != nil {
+			return true
+		}
+		owner = &side[i]
+	}
+	return owner == nil || owner.Exported
+}
+
+func isTypeLike(k symbols.Kind) bool {
+	switch k {
+	case symbols.Class, symbols.Interface, symbols.Type, symbols.Enum, symbols.Module:
+		return true
+	}
+	return false
+}
+
+var closers = strings.NewReplacer(",)", ")", ",]", "]", ",}", "}", ",>", ">")
+
+// normalizeSignature drops the whitespace that does not separate two words and
+// a comma before a closing bracket, so that a reflow of a signature over
+// lines compares equal to the original.
+func normalizeSignature(sig string) string {
+	var b strings.Builder
+	var prev rune
+	space := false
+	for _, r := range sig {
+		if unicode.IsSpace(r) {
+			space = true
+			continue
+		}
+		if space && isWord(prev) && isWord(r) {
+			b.WriteByte(' ')
+		}
+		space = false
+		b.WriteRune(r)
+		prev = r
+	}
+	return closers.Replace(b.String())
+}
+
+func isWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 func fill(a change.API, s symbols.Symbol) change.API {
 	a.Kind, a.Container, a.Name, a.Signature, a.Spaced = kindName(s), s.Container, s.Name, s.Signature, s.Spaced
