@@ -177,6 +177,8 @@ complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max
 		{"no range reads from the merge base to the working tree", []string{"summary"}, 0, `review <base>..working tree (base <base>, head <feature> + uncommitted)
 7 files, 1 symbol changed (1 added, 0 removed, 0 modified), skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary, 2 large
 look at:
+  empty.txt     untracked, not in git
+  u.txt         untracked, not in git
   a.go          function B  exported, added
   ./            code changed, no test changed
   gen/keep.txt  2 lines changed, not parsed

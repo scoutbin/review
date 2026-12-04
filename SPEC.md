@@ -44,13 +44,21 @@ review is built on two shared modules:
 | `review <cmd>`        | Merge base of `HEAD` and the default branch | The working tree, uncommitted work included |
 | `review <cmd> A..B`   | Commit `A`                           | Commit `B`                                    |
 | `review <cmd> A...B`  | Merge base of `A` and `B`            | Commit `B`                                    |
+| `review <cmd> --uncommitted` | `HEAD`                        | The working tree and untracked files (`git diff HEAD`) |
+| `review <cmd> --staged`      | `HEAD`                        | The index (`git diff --staged`)               |
+| `review <cmd> --unstaged`    | The index                     | The working tree and untracked files (`git diff`) |
+
+The three flags work on `summary` and `diff`. They are mutually exclusive, and a usage error (exit 2) together with a range or `-`. The JSON scope of each call is `branch` (no flag), `uncommitted`, `staged`, `unstaged` or `commits` (`A..B`, `A...B`); a patch on stdin has `source` instead.
 
 - The default branch is the branch `refs/remotes/origin/HEAD` points to. Without it, `main`, then `master`, then `origin/main`, then `origin/master`. If none exists, review exits 2 and asks for an explicit range.
 - The working tree includes staged and unstaged changes to tracked files and untracked files that are not ignored.
 - `A...B` is the range of a pull request, as GitHub shows it.
 - An explicit range compares commits only. The working tree is not read.
+- The scope flags read the index and the working tree without writing to them. The staged side is read from the index blobs, and `.gitattributes` for `--staged` from the index.
+- In a repository without commits, `--staged` and `--uncommitted` compare against the empty tree.
+- Untracked files (not ignored) are in the scopes that include the working tree: no flag, `--uncommitted` and `--unstaged`. Each gets a fact to look at, `untracked, not in git`, as a forgotten `git add` is a common miss.
 - Refs are resolved to SHAs once, up front. Everything after that uses the SHAs.
-- Output always states the base and head SHAs. When the working tree was included, it says so.
+- Output always states what was compared, with SHAs for the sides that are commits. When the working tree or the index is a side, it says so.
 - A repository without a merge base (an unrelated history or a shallow clone) is an error that says so and names the explicit range as the way out.
 - `-` as the range reads a unified diff from stdin (section 3.1).
 - `--root <dir>` sets the repository. Otherwise review walks up from the current directory to the first directory with `.git`.
@@ -62,7 +70,7 @@ git diff | review diff
 git diff main...HEAD | review summary
 ```
 
-- With no range argument and stdin that is a pipe or a file, review reads a unified diff from stdin. `-` as the range does the same explicitly. A terminal on stdin means the default range.
+- With no range argument, no scope flag, no `--root` and stdin that is a pipe or a file, review reads a unified diff from stdin. A scope flag or `--root` names the repository, so a stdin that merely is a pipe, as in many agent harnesses and CI runners, is then not read. `-` as the range does the same explicitly. A terminal on stdin means the default range.
 - The input is the diff as `git diff` writes it. A plain `diff -u` patch is accepted too.
 - The output depends on the input alone. review does not read the repository, so it works on a patch from anywhere.
 - A patch holds only changed lines and some context, not whole files. Changes are grouped by the function name git puts in each hunk header, not by parsed symbols. Complexity and API changes are not available, and the output says so.
@@ -161,6 +169,8 @@ Every output starts with a header line:
 review 4f2a9c1..working tree (base 4f2a9c1, head 9be03d7 + uncommitted)
 ```
 
+The other scopes read `review HEAD..working tree (uncommitted, base 4f2a9c1)`, `review HEAD..index (staged, base 4f2a9c1)` and `review index..working tree (unstaged)`. Without commits, `base 4f2a9c1` reads `no commits yet`.
+
 The header is followed by the sections of the command. `diff` has the skipped-file counts before them, and `summary` has them on its counts line. A change with nothing to report prints the header and `no changes`.
 
 `--json` writes one JSON document per call.
@@ -169,10 +179,11 @@ The header is followed by the sections of the command. `diff` has the skipped-fi
 | --------- | ------ | ---------------------------------------------------------------------------------- |
 | `schema`  | string | `review/1`                                                                         |
 | `command` | string | `diff`, `summary` or `comment`                                                     |
-| `range`   | object | `base` and `head` SHAs, and `workingTree` (true when included)                     |
+| `range`   | object | `scope`, `base` and `head`, and `workingTree` (below)                              |
 | `skipped` | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`       |
 | `results` | object | Command-specific, below                                                            |
 
+- `range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the three local scopes `head` is `HEAD`, the commit the index and the working tree sit on, and `base` is `HEAD` too, except for `unstaged` whose base side is the index and `base` is empty. Both are empty in a repository without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and for `staged`, whose head side is the index.
 - `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `symbols` and `hunks`. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
 - `summary`: the full fact document: `files`, `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
 - `comment`: `action` (`created`, `updated`, `unchanged`, `skipped`), `url` when known and `reason` when skipped.

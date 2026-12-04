@@ -22,6 +22,7 @@ type Kind string
 
 // Kinds of fact, from the one a reviewer reads first.
 const (
+	Untracked     Kind = "untracked"
 	APIRemoved    Kind = "api-removed"
 	APIChanged    Kind = "api-changed"
 	APIAdded      Kind = "api-added"
@@ -33,7 +34,7 @@ const (
 )
 
 var rank = map[Kind]int{
-	APIRemoved: 10, APIChanged: 20, APIAdded: 30, Complexity: 40,
+	Untracked: 5, APIRemoved: 10, APIChanged: 20, APIAdded: 30, Complexity: 40,
 	Untested: 50, Unparsed: 60, LargeFunction: 70, LargeFile: 80,
 }
 
@@ -58,6 +59,9 @@ func Range(c change.Change) []Fact {
 	for _, f := range c.Files {
 		if f.Status == patch.Deleted {
 			continue
+		}
+		if f.Untracked {
+			facts = append(facts, Fact{Kind: Untracked, Path: f.Path, Detail: "untracked, not in git"})
 		}
 		for _, a := range f.API {
 			facts = append(facts, apiFact(a))

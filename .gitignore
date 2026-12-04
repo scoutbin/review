@@ -34,3 +34,6 @@ go.work.sum
 # .vscode/
 
 /bin/
+
+# Python bytecode from scripts/bench
+__pycache__/

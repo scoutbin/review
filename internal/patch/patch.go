@@ -30,6 +30,8 @@ type File struct {
 	Hunks   []Hunk
 	OldOID  string
 	NewOID  string
+	// Untracked is set on a file git does not track, which is read from disk.
+	Untracked bool
 }
 
 // Hunk is one changed region. Context is the text git puts after the second

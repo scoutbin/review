@@ -5,12 +5,57 @@ import (
 	"strings"
 )
 
-// Range is the two sides of a change, as full commit SHAs. WorkingTree is set
-// when the head side is the working tree on top of Head.
+// Scope says what two sides a range compares.
+type Scope string
+
+const (
+	// ScopeBranch is the merge base with the default branch up to the working tree.
+	ScopeBranch Scope = "branch"
+	// ScopeUncommitted is HEAD up to the working tree.
+	ScopeUncommitted Scope = "uncommitted"
+	// ScopeStaged is HEAD up to the index.
+	ScopeStaged Scope = "staged"
+	// ScopeUnstaged is the index up to the working tree.
+	ScopeUnstaged Scope = "unstaged"
+	// ScopeCommits is two commits.
+	ScopeCommits Scope = "commits"
+)
+
+// WorkingTree is whether the head side is the working tree, with the
+// untracked files that are not ignored.
+func (s Scope) WorkingTree() bool {
+	return s == ScopeBranch || s == ScopeUncommitted || s == ScopeUnstaged
+}
+
+// Range is the two sides of a change. Base and Head are full commit SHAs where
+// a side is a commit. For a scope on local work, Head is the commit HEAD that
+// the index and the working tree sit on, and Base is a commit only when that is
+// the base side. Both are empty when there is no commit yet, and Base is empty
+// for ScopeUnstaged, whose base is the index.
 type Range struct {
-	Base        string
-	Head        string
-	WorkingTree bool
+	Scope Scope
+	Base  string
+	Head  string
+}
+
+// WorkingTree is whether the head side is the working tree.
+func (r Range) WorkingTree() bool { return r.Scope.WorkingTree() }
+
+// Local returns the range of local work for a scope that is not a commit
+// range. A repository without commits has no HEAD, and its base is empty.
+func (r Repo) Local(scope Scope) (Range, error) {
+	head, err := r.commit("HEAD")
+	if isKind(err, KindRange) {
+		head, err = "", nil
+	}
+	if err != nil {
+		return Range{}, err
+	}
+	rng := Range{Scope: scope, Head: head}
+	if scope != ScopeUnstaged {
+		rng.Base = head
+	}
+	return rng, nil
 }
 
 // Resolve turns a range argument into SHAs. An empty arg is the merge base of
@@ -27,7 +72,7 @@ func (r Repo) Resolve(arg string) (Range, error) {
 			return Range{}, err
 		}
 		base, err := r.mergeBase(def, head)
-		return Range{Base: base, Head: head, WorkingTree: true}, err
+		return Range{Scope: ScopeBranch, Base: base, Head: head}, err
 	}
 	left, right, threeDot, err := splitRange(arg)
 	if err != nil {
@@ -44,7 +89,7 @@ func (r Repo) Resolve(arg string) (Range, error) {
 	if threeDot {
 		base, err = r.mergeBase(base, head)
 	}
-	return Range{Base: base, Head: head}, err
+	return Range{Scope: ScopeCommits, Base: base, Head: head}, err
 }
 
 func splitRange(arg string) (left, right string, threeDot bool, err error) {

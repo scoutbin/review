@@ -55,6 +55,9 @@ type Repo struct {
 	// attrSource is the commit whose .gitattributes apply, empty for the
 	// working tree.
 	attrSource string
+	// attrCached reads .gitattributes from the index instead of the working
+	// tree.
+	attrCached bool
 }
 
 // Open returns the repository at dir. An empty dir means the nearest directory

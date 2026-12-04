@@ -33,11 +33,12 @@
         },
         {
           "type": "object",
-          "required": ["base", "head", "workingTree"],
+          "required": ["scope", "base", "head", "workingTree"],
           "properties": {
-            "base": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
-            "head": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
-            "workingTree": { "type": "boolean" }
+            "scope": { "enum": ["branch", "uncommitted", "staged", "unstaged", "commits"] },
+            "base": { "type": "string", "pattern": "^([0-9a-f]{40,64})?$", "description": "A commit SHA, or empty where the base side is the index or there is no commit yet." },
+            "head": { "type": "string", "pattern": "^([0-9a-f]{40,64})?$", "description": "A commit SHA. For uncommitted, staged and unstaged it is HEAD, the commit the index and the working tree sit on, and empty when there is no commit yet." },
+            "workingTree": { "type": "boolean", "description": "True when the head side is the working tree, with untracked files. False for commits and for staged, whose head side is the index." }
           }
         }
       ]
@@ -198,7 +199,7 @@
                 "type": "object",
                 "required": ["fact", "path", "detail"],
                 "properties": {
-                  "fact": { "enum": ["api-removed", "api-changed", "api-added", "complexity", "untested", "unparsed", "large-function", "large-file"] },
+                  "fact": { "enum": ["api-removed", "api-changed", "api-added", "complexity", "untested", "unparsed", "large-function", "large-file", "untracked"] },
                   "path": { "type": "string", "description": "A file, or a directory ending in a slash." },
                   "line": { "type": "integer" },
                   "symbol": { "type": "string" },

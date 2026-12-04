@@ -32,8 +32,10 @@ type Source struct {
 // Stdin is the source of a patch read from stdin.
 var Stdin = Source{Source: "stdin"}
 
-// Range is the source of a change read from a repository, as full SHAs.
+// Range is the source of a change read from a repository. Base and Head are
+// full SHAs where a side is a commit, and empty otherwise.
 type Range struct {
+	Scope       string `json:"scope"`
 	Base        string `json:"base"`
 	Head        string `json:"head"`
 	WorkingTree bool   `json:"workingTree"`
@@ -42,8 +44,19 @@ type Range struct {
 // Header is the first line of the text output.
 func (r Range) Header() string {
 	base, head := short(r.Base), short(r.Head)
-	if r.WorkingTree {
+	since := "base " + base
+	if r.Base == "" {
+		since = "no commits yet"
+	}
+	switch r.Scope {
+	case "branch":
 		return "review " + base + "..working tree (base " + base + ", head " + head + " + uncommitted)"
+	case "uncommitted":
+		return "review HEAD..working tree (uncommitted, " + since + ")"
+	case "staged":
+		return "review HEAD..index (staged, " + since + ")"
+	case "unstaged":
+		return "review index..working tree (unstaged)"
 	}
 	return "review " + base + ".." + head
 }

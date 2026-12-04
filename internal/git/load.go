@@ -33,15 +33,23 @@ type Change struct {
 // files that are not ignored, as added files. It never writes to the
 // repository.
 func (r Repo) Load(rng Range) (Change, error) {
-	r.attrSource = ""
-	args := append(slices.Clone(diffArgs), "--end-of-options", rng.Base)
-	if rng.WorkingTree {
-		args = append(args, "--")
-	} else {
-		r.attrSource = rng.Head
-		args = append(args, rng.Head, "--")
+	r.attrSource, r.attrCached = "", rng.Scope == ScopeStaged
+	args := slices.Clone(diffArgs)
+	if rng.Scope == ScopeStaged {
+		args = append(args, "--cached")
 	}
-	out, err := r.git("", args...)
+	if rng.Scope != ScopeUnstaged {
+		base, err := r.diffBase(rng)
+		if err != nil {
+			return Change{}, err
+		}
+		args = append(args, "--end-of-options", base)
+	}
+	if rng.Scope == ScopeCommits {
+		r.attrSource = rng.Head
+		args = append(args, rng.Head)
+	}
+	out, err := r.git("", append(args, "--")...)
 	if err != nil {
 		return Change{}, err
 	}
@@ -50,15 +58,25 @@ func (r Repo) Load(rng Range) (Change, error) {
 		return Change{}, fail(KindGit, "git diff: %v", err)
 	}
 	c := Change{Files: files, Marks: map[string]string{}}
-	if err := r.markLarge(c, rng.WorkingTree); err != nil {
+	if err := r.markLarge(c, rng.WorkingTree()); err != nil {
 		return Change{}, err
 	}
-	if rng.WorkingTree {
+	if rng.WorkingTree() {
 		if err := r.addUntracked(&c); err != nil {
 			return Change{}, err
 		}
 	}
 	return c, r.markAttributes(c)
+}
+
+// diffBase is the base of a range as git names it. Without a base commit it
+// is the empty tree, which git computes without writing it.
+func (r Repo) diffBase(rng Range) (string, error) {
+	if rng.Base != "" {
+		return rng.Base, nil
+	}
+	out, err := r.git("", "hash-object", "-t", "tree", os.DevNull)
+	return strings.TrimSpace(string(out)), err
 }
 
 // markLarge marks the files over change.MaxSize. A file of the working tree is
@@ -128,7 +146,7 @@ func (r Repo) addUntracked(c *Change) error {
 // read, and false for what is not a file or a link, such as a nested
 // repository.
 func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
-	f = patch.File{Path: p, Status: patch.Added}
+	f = patch.File{Path: p, Status: patch.Added, Untracked: true}
 	full := r.abs(p)
 	fi, err := os.Lstat(full)
 	if err != nil {
@@ -184,7 +202,11 @@ func (r Repo) markAttributes(c Change) error {
 	for _, f := range c.Files {
 		in.WriteString(f.Path + "\x00")
 	}
-	out, err := r.git(in.String(), "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored")
+	args := []string{"check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored"}
+	if r.attrCached {
+		args = slices.Insert(args, 1, "--cached")
+	}
+	out, err := r.git(in.String(), args...)
 	if err != nil {
 		return err
 	}

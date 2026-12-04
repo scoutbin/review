@@ -61,6 +61,13 @@ func Run(t spine.Tool, env spine.Env, deps Deps, args []string) int {
 var (
 	rangeArg = []cli.Arg{{Name: "range", Help: "A..B, A...B, or - to read a patch from stdin. Without it a patch on stdin is read, else the work since the default branch"}}
 	rootFlag = []cli.Flag{{Name: "root", Kind: cli.KindString, Help: "Repository root. Without it the nearest directory above the current one with a .git"}}
+	// scopeFlags name the local scopes, as git does: HEAD to the working tree, HEAD to the index, the index to the working tree.
+	scopeFlags = []cli.Flag{
+		{Name: "uncommitted", Kind: cli.KindBool, Help: "Compare HEAD with the working tree and untracked files, like git diff HEAD"},
+		{Name: "staged", Kind: cli.KindBool, Help: "Compare HEAD with the index, like git diff --staged"},
+		{Name: "unstaged", Kind: cli.KindBool, Help: "Compare the index with the working tree and untracked files, like git diff"},
+	}
+	scopes = []git.Scope{git.ScopeUncommitted, git.ScopeStaged, git.ScopeUnstaged}
 )
 
 func (a *app) commands() []*cli.Command {
@@ -69,7 +76,7 @@ func (a *app) commands() []*cli.Command {
 			Name:    "summary",
 			Summary: "Show a reviewer brief of a change: what to look at first and the counts",
 			Args:    rangeArg,
-			Flags:   append(slices.Clone(rootFlag), cli.Flag{Name: "all", Kind: cli.KindBool, Help: "List every file, symbol and API change, and every fact to look at"}),
+			Flags:   append(slices.Concat(rootFlag, scopeFlags), cli.Flag{Name: "all", Kind: cli.KindBool, Help: "List every file, symbol and API change, and every fact to look at"}),
 			Run: func(c *cli.Context) error {
 				all := c.Bool("all")
 				return a.run(c, func(header string, ch change.Change) string { return output.SummaryText(header, ch, all) }, output.SummaryJSON)
@@ -79,7 +86,7 @@ func (a *app) commands() []*cli.Command {
 			Name:    "diff",
 			Summary: "Show the changed lines of a change, grouped by symbol, without context",
 			Args:    rangeArg,
-			Flags:   rootFlag,
+			Flags:   slices.Concat(rootFlag, scopeFlags),
 			Run: func(c *cli.Context) error {
 				return a.run(c, output.DiffText, output.DiffJSON)
 			},
@@ -96,7 +103,7 @@ type source struct {
 // run reads the change of the call and writes it with the renderer of the
 // output mode. It exits 1 when the change has no files.
 func (a *app) run(c *cli.Context, render func(string, change.Change) string, renderJSON func(any, change.Change) []byte) error {
-	ch, src, err := a.load(c.Arg("range"), c.String("root"))
+	ch, src, err := a.load(c)
 	if err != nil {
 		return a.finish(c, err)
 	}
@@ -111,9 +118,35 @@ func (a *app) run(c *cli.Context, render func(string, change.Change) string, ren
 	return nil
 }
 
-// load reads the change the range names, from stdin or from the repository.
-func (a *app) load(rng, root string) (change.Change, source, error) {
-	if rng == "-" || (rng == "" && a.deps.StdinPatch) {
+// scope returns the local scope a call asks for, or empty for none.
+func (a *app) scope(c *cli.Context) (git.Scope, error) {
+	var set []git.Scope
+	for _, s := range scopes {
+		if c.Bool(string(s)) {
+			set = append(set, s)
+		}
+	}
+	switch {
+	case len(set) == 0:
+		return "", nil
+	case len(set) > 1:
+		return "", usage("--uncommitted, --staged and --unstaged cannot be combined")
+	case c.Arg("range") != "":
+		return "", usage("--%s does not apply to a range", set[0])
+	}
+	return set[0], nil
+}
+
+// load reads the change the call names, from stdin or from the repository.
+func (a *app) load(c *cli.Context) (change.Change, source, error) {
+	rng, root := c.Arg("range"), c.String("root")
+	scope, err := a.scope(c)
+	if err != nil {
+		return change.Change{}, source{}, err
+	}
+	// A scope flag or --root names the repository, so a stdin that merely is a
+	// pipe, as in many harnesses, is not read then.
+	if scope == "" && (rng == "-" || (rng == "" && root == "" && a.deps.StdinPatch)) {
 		if root != "" {
 			return change.Change{}, source{}, usage("--root does not apply to a patch from stdin")
 		}
@@ -124,7 +157,12 @@ func (a *app) load(rng, root string) (change.Change, source, error) {
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
-	r, err := repo.Resolve(rng)
+	var r git.Range
+	if scope != "" {
+		r, err = repo.Local(scope)
+	} else {
+		r, err = repo.Resolve(rng)
+	}
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
@@ -136,7 +174,7 @@ func (a *app) load(rng, root string) (change.Change, source, error) {
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
-	out := output.Range(r)
+	out := output.Range{Scope: string(r.Scope), Base: r.Base, Head: r.Head, WorkingTree: r.WorkingTree()}
 	return ch, source{out.Header(), out}, nil
 }
 

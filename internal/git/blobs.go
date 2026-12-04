@@ -28,8 +28,8 @@ var (
 var fullOID = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
 // Sources reads the content of both sides of the changed files. The base and
-// a head commit are read through one git cat-file process, the working tree
-// from disk. It is safe for concurrent use. Close it when done.
+// a head commit or the index are read through one git cat-file process, the
+// working tree from disk. It is safe for concurrent use. Close it when done.
 type Sources struct {
 	repo        Repo
 	workingTree bool
@@ -59,7 +59,7 @@ func (r Repo) OpenSources(rng Range) (*Sources, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fail(KindGit, "git cat-file: %v", err)
 	}
-	return &Sources{repo: r, workingTree: rng.WorkingTree, cmd: cmd, in: in, out: bufio.NewReader(out), err: stderr}, nil
+	return &Sources{repo: r, workingTree: rng.WorkingTree(), cmd: cmd, in: in, out: bufio.NewReader(out), err: stderr}, nil
 }
 
 // Close stops the object reader.
