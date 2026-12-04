@@ -210,20 +210,29 @@ func TestNewCountsAndSorts(t *testing.T) {
 
 func TestTests(t *testing.T) {
 	testcases := []struct {
-		name  string
-		paths []string
-		want  change.Tests
+		name    string
+		paths   []string
+		deleted []string
+		want    change.Tests
 	}{
-		{"code and tests", []string{"a.go", "a_test.go"}, change.Tests{TestFiles: 1, OtherFiles: 1, Alongside: true}},
-		{"code only", []string{"a.go", "b.go"}, change.Tests{OtherFiles: 2}},
-		{"tests only", []string{"test/x/a.go"}, change.Tests{TestFiles: 1}},
-		{"nothing", nil, change.Tests{}},
+		{"code and tests", []string{"a.go", "a_test.go"}, nil, change.Tests{TestFiles: 1, OtherFiles: 1, Alongside: true}},
+		{"code only", []string{"a.go", "b.go"}, nil, change.Tests{OtherFiles: 2}},
+		{"tests only", []string{"test/x/a.go"}, nil, change.Tests{TestFiles: 1}},
+		{"nothing", nil, nil, change.Tests{}},
+		{"deleted tests", []string{"a.go", "a_test.go"}, []string{"b_test.go", "test/c.go"}, change.Tests{TestFiles: 3, OtherFiles: 1, Alongside: true, Deleted: 2}},
+		{"deleted code is other", []string{"a_test.go"}, []string{"b.go"}, change.Tests{TestFiles: 1, OtherFiles: 1, Alongside: true}},
+		{"test dir files without a language", []string{"a.go", "test/data.json", "tests/fixtures/run.log"}, []string{"test/old.txt"}, change.Tests{OtherFiles: 1}},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			var files []patch.File
 			for _, p := range tc.paths {
 				files = append(files, file(p, patch.Modified, added("x")))
+			}
+			for _, p := range tc.deleted {
+				f := file(p, patch.Modified, added("x"))
+				f.Status = patch.Deleted
+				files = append(files, f)
 			}
 			if got := change.New(files, nil).Tests(); got != tc.want {
 				t.Errorf("got %+v, want %+v", got, tc.want)

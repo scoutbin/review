@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/scoutbin/review/internal/patch"
+	"github.com/scoutbin/syntax/lang"
 )
 
 // Bounds of what review reads. A file or a line over its bound is skipped, and
@@ -55,6 +56,8 @@ type File struct {
 	Symbols        []Symbol
 	Outside        []patch.Hunk
 	API            []API
+	// Imports are the import paths of the head side of a parsed file.
+	Imports []string
 }
 
 // SkippedFile is a file left out, with the reason and its changed line counts.
@@ -204,21 +207,31 @@ func vendored(p string) bool {
 	return nested && slices.Contains(vendorDirs, first)
 }
 
-// Tests says whether test files changed alongside the other files.
+// Tests says whether test files changed alongside the other files. TestFiles
+// counts the test files with a language, deleted ones included, and Deleted
+// how many of them are gone. A file in a test directory without a language,
+// such as a fixture, is in neither count.
 type Tests struct {
 	TestFiles  int  `json:"testFiles"`
 	OtherFiles int  `json:"otherFiles"`
 	Alongside  bool `json:"alongside"`
+	Deleted    int  `json:"deleted"`
 }
 
 // Tests counts the test files and the other files of c.
 func (c Change) Tests() Tests {
 	var t Tests
 	for _, f := range c.Files {
-		if IsTest(f.Path) {
-			t.TestFiles++
-		} else {
+		_, code := lang.Detect(f.Path, nil)
+		switch {
+		case !IsTest(f.Path):
 			t.OtherFiles++
+		case !code:
+		case f.Status == patch.Deleted:
+			t.TestFiles++
+			t.Deleted++
+		default:
+			t.TestFiles++
 		}
 	}
 	t.Alongside = t.TestFiles > 0 && t.OtherFiles > 0

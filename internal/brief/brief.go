@@ -207,9 +207,11 @@ func qualified(container, name string) string {
 }
 
 // untested lists the directories with a changed code file and no changed test
-// that covers them.
+// that covers them. A test covers a directory by its path or by an import. The
+// directories of examples are left out.
 func untested(c change.Change) []Fact {
 	var tests []string
+	var imported change.Imported
 	dirs := map[string]bool{}
 	for _, f := range c.Files {
 		if f.Status == patch.Deleted {
@@ -220,18 +222,23 @@ func untested(c change.Change) []Fact {
 		}
 		if change.IsTest(f.Path) {
 			tests = append(tests, f.Path)
-		} else {
-			dirs[path.Dir(f.Path)] = true
+			imported.Add(f.Path, f.Imports)
+		} else if dir := path.Dir(f.Path); !example(dir) {
+			dirs[dir] = true
 		}
 	}
 	covered := change.Tested(tests)
 	var facts []Fact
 	for dir := range dirs {
-		if !covered(dir) {
+		if !covered(dir) && !imported.Covers(dir) {
 			facts = append(facts, Fact{Kind: Untested, Path: dir + "/", Detail: "code changed, no test changed"})
 		}
 	}
 	return facts
+}
+
+func example(dir string) bool {
+	return slices.ContainsFunc(strings.Split(dir, "/"), func(s string) bool { return s == "example" || s == "examples" })
 }
 
 func sorted(facts []Fact) []Fact {

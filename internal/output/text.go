@@ -335,11 +335,19 @@ func measures(c change.Complexity) string {
 }
 
 func testsLine(t change.Tests) string {
+	files := count(t.TestFiles-t.Deleted, "test file")
+	deleted := ""
+	if t.Deleted > 0 {
+		deleted = ", " + strconv.Itoa(t.Deleted) + " deleted"
+	}
 	switch {
 	case t.Alongside:
-		return "tests: " + count(t.TestFiles, "test file") + " changed alongside " + count(t.OtherFiles, "other file")
+		if deleted != "" {
+			deleted += ","
+		}
+		return "tests: " + files + " changed" + deleted + " alongside " + count(t.OtherFiles, "other file")
 	case t.TestFiles > 0:
-		return "tests: only test files changed (" + count(t.TestFiles, "test file") + ")"
+		return "tests: only test files changed (" + files + deleted + ")"
 	}
 	return "tests: no test file changed (" + count(t.OtherFiles, "other file") + ")"
 }

@@ -276,7 +276,8 @@
               "properties": {
                 "testFiles": { "type": "integer", "minimum": 0 },
                 "otherFiles": { "type": "integer", "minimum": 0 },
-                "alongside": { "type": "boolean" }
+                "alongside": { "type": "boolean" },
+                "deleted": { "type": "integer", "minimum": 0, "description": "How many of testFiles are deleted." }
               }
             },
             "lookAt": {
