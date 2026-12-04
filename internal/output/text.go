@@ -19,7 +19,7 @@ const StdinHeader = "review patch from stdin"
 // DiffText renders the changed lines of each file.
 func DiffText(header string, c change.Change) string {
 	var b strings.Builder
-	if !intro(&b, header, c) {
+	if !intro(&b, header, c, true) {
 		return b.String()
 	}
 	for _, f := range c.Files {
@@ -133,12 +133,15 @@ const maxLookAt = 10
 // and API change.
 func SummaryText(header string, c change.Change, all bool) string {
 	var b strings.Builder
-	if !intro(&b, header, c) {
+	if !intro(&b, header, c, all) {
 		return b.String()
 	}
 	b.Reset()
 	b.WriteString(header + "\n")
 	b.WriteString(countsLine(c) + "\n")
+	if all {
+		writeSkipped(&b, c)
+	}
 	if n, removed := deleted(c); n > 0 {
 		b.WriteString("deleted: " + count(n, "file") + ", " + count(removed, "line") + " removed\n")
 	}
@@ -411,20 +414,34 @@ func writeAPI(b *strings.Builder, c change.Change) {
 	}
 }
 
-// intro writes the header and the skipped counts. It reports whether any file
-// is left to show.
-func intro(b *strings.Builder, header string, c change.Change) bool {
+// intro writes the header and the skipped counts, with the skipped files when
+// list is set. It reports whether any file is left to show.
+func intro(b *strings.Builder, header string, c change.Change, list bool) bool {
 	b.WriteString(header + "\n")
 	if len(c.Files) == 0 && c.Skipped.Total() == 0 {
 		b.WriteString("no changes\n")
 		return false
 	}
 	b.WriteString("skipped: " + skipped(c.Skipped) + "\n")
+	if list {
+		writeSkipped(b, c)
+	}
 	if len(c.Files) == 0 {
 		b.WriteString("no reviewable files\n")
 		return false
 	}
 	return true
+}
+
+// writeSkipped lists the skipped files. A binary file has no line counts.
+func writeSkipped(b *strings.Builder, c change.Change) {
+	for _, f := range c.SkippedFiles {
+		b.WriteString("  " + text.Escape(f.Path) + "  " + f.Reason)
+		if f.Added+f.Removed > 0 {
+			b.WriteString(", +" + strconv.Itoa(f.Added) + " -" + strconv.Itoa(f.Removed))
+		}
+		b.WriteByte('\n')
+	}
 }
 
 func skipped(s change.Skipped) string {

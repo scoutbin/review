@@ -92,14 +92,20 @@ git diff main...HEAD | review summary
 - A renamed file keeps its symbols: base and head are matched under the old and the new path.
 - A file that does not parse, has no symbols or is in a language without a grammar falls back to plain hunks in `diff`. A file with syntax errors is `partial`: symbols outside the broken region are used.
 
-**Skipped files.** These are counted and never shown:
+**Skipped files.** These are counted and listed, and never shown:
 
 - Lockfiles, such as `go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock` and `poetry.lock`.
-- Generated files: a header line matching `Code generated ... DO NOT EDIT.`, or a path with the `linguist-generated` attribute in `.gitattributes`.
-- Vendored paths: `vendor/`, `node_modules/` and paths with `linguist-vendored`.
-- Binary files and minified files.
+- Generated files: a line matching `Code generated ... DO NOT EDIT.` added within the first 5 lines of a new file, or replacing such a line in an existing file, or a path with the `linguist-generated` attribute. Adding the marker to existing code does not hide it.
+- Vendored paths: a path whose first segment is `vendor` or `node_modules`, or a path with the `linguist-vendored` attribute.
+- Binary files.
+- Minified files: a name ending in `.min.js`, `.min.mjs`, `.min.cjs`, `.min.css` or `.map`, or a file whose non-blank changed lines are all over 4 KiB. A single long line among other lines does not hide the file, and the line is shown in full.
+- Large files, and every file after the first 5,000 in path order.
 
-The counts by reason appear in every output, so a reader knows what was left out.
+A file whose new mode is executable (`100755`) or a symlink (`120000`) is never skipped as a lockfile, vendored, generated or minified. Binary and large still apply.
+
+Attributes are read from the base commit, so the change under review cannot mark its own paths. For `unstaged`, whose base side is the index, they are read from `HEAD`. This holds for the attributes that make git treat text as binary too. Without a base commit no attribute applies.
+
+Each skipped file is listed with its path, its reason and its added and removed line counts, so a reader sees what was left out. A file without read lines, such as a binary file or a large file that was not read, shows no line counts.
 
 ## 5. Commands
 
@@ -171,7 +177,7 @@ review 4f2a9c1..working tree (base 4f2a9c1, head 9be03d7 + uncommitted)
 
 The other scopes read `review HEAD..working tree (uncommitted, base 4f2a9c1)`, `review HEAD..index (staged, base 4f2a9c1)` and `review index..working tree (unstaged)`. Without commits, `base 4f2a9c1` reads `no commits yet`.
 
-The header is followed by the sections of the command. `diff` has the skipped-file counts before them, and `summary` has them on its counts line. A change with nothing to report prints the header and `no changes`.
+The header is followed by the sections of the command. `diff` has the skipped-file counts before them, and `summary` has them on its counts line. `diff` and `summary --all` list each skipped file right after the counts, one per line as `  path  reason, +A -R`, with the path escaped. A file without read lines shows only its reason. The default `summary` keeps the counts only. A change with nothing to report prints the header and `no changes`.
 
 `--json` writes one JSON document per call.
 
@@ -180,7 +186,8 @@ The header is followed by the sections of the command. `diff` has the skipped-fi
 | `schema`  | string | `review/1`                                                                         |
 | `command` | string | `diff`, `summary` or `comment`                                                     |
 | `range`   | object | `scope`, `base` and `head`, and `workingTree` (below)                              |
-| `skipped` | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`       |
+| `skipped` | object | Counts per reason: `lockfile`, `generated`, `vendored`, `binary`, `minified`, `large` |
+| `skippedFiles` | array | One entry per skipped file: `path`, `reason`, `added` and `removed`. Both counts are 0 for a binary file |
 | `results` | object | Command-specific, below                                                            |
 
 - `range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the three local scopes `head` is `HEAD`, the commit the index and the working tree sit on, and `base` is `HEAD` too, except for `unstaged` whose base side is the index and `base` is empty. Both are empty in a repository without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and for `staged`, whose head side is the index.
@@ -290,7 +297,7 @@ The same range on the same repository gives byte-identical output on every OS.
 - **No network** except `review comment`, which calls the GitHub API.
 - **Isolated parsing.** Grammars parse untrusted source inside WebAssembly with memory and time limits, as in syntax. A file that crashes or hangs a grammar falls back to plain hunks and is counted.
 - **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output.
-- **Bounded.** Files over 1 MiB, files with a line over 4 KiB and diffs beyond 5,000 changed files are skipped and counted.
+- **Bounded.** Files over 1 MiB, files whose changed lines are all over 4 KiB and diffs beyond 5,000 changed files are skipped and counted.
 - **Read-only.** review never writes to the repository or changes git state. `review comment` writes only the pull request comment and the job summary.
 - **Token handling.** The GitHub token is read from the environment, never accepted as a flag and never printed.
 
@@ -352,7 +359,7 @@ Git and parsing:
 
 - A user diff driver, `diff.external`, `textconv` and diff settings in git config do not change the output.
 - Renamed files keep their symbols.
-- Lockfiles, generated files, vendored paths, binary files and minified files appear only in the skipped counts.
+- Lockfiles, generated files, vendored paths, binary files and minified files appear only in the skipped counts and the skipped file list.
 - A file with a syntax error yields the symbols outside the broken region. A file without a grammar falls back to plain hunks.
 
 Determinism:

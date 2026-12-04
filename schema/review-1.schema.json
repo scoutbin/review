@@ -55,6 +55,19 @@
         "large": { "type": "integer", "minimum": 0 }
       }
     },
+    "skippedFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason", "added", "removed"],
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "enum": ["lockfile", "generated", "vendored", "binary", "minified", "large"] },
+          "added": { "type": "integer", "minimum": 0 },
+          "removed": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "status": { "enum": ["added", "deleted", "modified", "renamed", "mode"] },
     "line": {
       "type": "object",
@@ -84,6 +97,7 @@
         "command": { "const": "diff" },
         "range": { "$ref": "#/$defs/range" },
         "skipped": { "$ref": "#/$defs/skipped" },
+        "skippedFiles": { "$ref": "#/$defs/skippedFiles" },
         "results": {
           "type": "object",
           "required": ["files"],
@@ -156,6 +170,7 @@
         "command": { "const": "summary" },
         "range": { "$ref": "#/$defs/range" },
         "skipped": { "$ref": "#/$defs/skipped" },
+        "skippedFiles": { "$ref": "#/$defs/skippedFiles" },
         "results": {
           "type": "object",
           "required": ["files", "totals", "tests", "lookAt", "unavailable"],

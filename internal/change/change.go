@@ -57,15 +57,36 @@ type File struct {
 	API            []API
 }
 
-// Change is what is left of a patch. Files are in path order. Analyzed is set
-// when the files were read on both sides, and Unparsed counts the files that
-// could not be grouped by symbol.
-type Change struct {
-	Files    []File
-	Skipped  Skipped
-	Analyzed bool
-	Unparsed int
+// SkippedFile is a file left out, with the reason and its changed line counts.
+type SkippedFile struct {
+	Path    string
+	Reason  string
+	Added   int
+	Removed int
 }
+
+// Change is what is left of a patch. Files are in path order. SkippedFiles
+// lists each file counted in Skipped, in path order. Analyzed is set when the
+// files were read on both sides, and Unparsed counts the files that could not
+// be grouped by symbol.
+type Change struct {
+	Files        []File
+	Skipped      Skipped
+	SkippedFiles []SkippedFile
+	Analyzed     bool
+	Unparsed     int
+}
+
+// Modes of a file that a skip rule by name or path never hides: a script that
+// runs and a link that points elsewhere.
+const (
+	execMode = "100755"
+	linkMode = "120000"
+)
+
+// headLines is how many lines from the top of a file may carry the generated
+// marker.
+const headLines = 5
 
 var (
 	lockfiles = []string{
@@ -73,6 +94,9 @@ var (
 		"pnpm-lock.yaml", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock",
 		"Pipfile.lock", "pdm.lock", "composer.lock", "Gemfile.lock", "packages.lock.json",
 	}
+	// minNames end the names of minified scripts and styles and of source
+	// maps. Other languages run a .min. file like any other source.
+	minNames   = []string{".min.js", ".min.mjs", ".min.cjs", ".min.css", ".map"}
 	vendorDirs = []string{"vendor", "node_modules"}
 	generated  = regexp.MustCompile(`^\s*(?://|#|/\*|\*)?\s*Code generated .* DO NOT EDIT\.`)
 )
@@ -90,7 +114,11 @@ func New(files []patch.File, marks map[string]string) Change {
 		if i < MaxFiles {
 			reason = skip(f, marks[f.Path])
 		}
+		added, removed := counts(f)
 		switch reason {
+		case "":
+			c.Files = append(c.Files, File{File: f, Added: added, Removed: removed})
+			continue
 		case Lockfile:
 			c.Skipped.Lockfile++
 		case Vendored:
@@ -103,51 +131,84 @@ func New(files []patch.File, marks map[string]string) Change {
 			c.Skipped.Minified++
 		case Large:
 			c.Skipped.Large++
-		default:
-			cf := File{File: f}
-			for _, h := range f.Hunks {
-				for _, l := range h.Lines {
-					if l.Added {
-						cf.Added++
-					} else {
-						cf.Removed++
-					}
-				}
-			}
-			c.Files = append(c.Files, cf)
 		}
+		c.SkippedFiles = append(c.SkippedFiles, SkippedFile{Path: f.Path, Reason: reason, Added: added, Removed: removed})
 	}
 	return c
 }
 
-func skip(f patch.File, mark string) string {
-	switch {
-	case slices.Contains(lockfiles, path.Base(f.Path)):
-		return Lockfile
-	case vendored(f.Path):
-		return Vendored
-	case f.Status == patch.Binary:
-		return Binary
-	case mark != "":
-		return mark
-	}
-	reason := ""
+func counts(f patch.File) (added, removed int) {
 	for _, h := range f.Hunks {
 		for _, l := range h.Lines {
-			if len(l.Text) > MaxLine {
-				return Minified
-			}
-			if l.Added && generated.MatchString(l.Text) {
-				reason = Generated
+			if l.Added {
+				added++
+			} else {
+				removed++
 			}
 		}
 	}
-	return reason
+	return added, removed
+}
+
+func skip(f patch.File, mark string) string {
+	special := f.NewMode == execMode || f.NewMode == linkMode
+	switch {
+	case !special && slices.Contains(lockfiles, path.Base(f.Path)):
+		return Lockfile
+	case !special && vendored(f.Path):
+		return Vendored
+	case f.Status == patch.Binary:
+		return Binary
+	case mark == Large || (mark != "" && !special):
+		return mark
+	case special:
+		return ""
+	}
+	return fromContent(f)
+}
+
+// fromContent reads the name and the changed lines of a file. A file is
+// minified when its name says so or when every non-blank changed line is over
+// MaxLine, so one long line never hides the rest. A marker added in the first
+// lines makes a file generated only when the file is new or replaces a marker,
+// so adding one to existing code never hides it.
+func fromContent(f patch.File) string {
+	name := path.Base(f.Path)
+	if slices.ContainsFunc(minNames, func(suffix string) bool { return strings.HasSuffix(name, suffix) }) {
+		return Minified
+	}
+	var lines, long int
+	var addedMarker, removedMarker bool
+	for _, h := range f.Hunks {
+		for _, l := range h.Lines {
+			if strings.TrimSpace(l.Text) == "" {
+				continue
+			}
+			lines++
+			if len(l.Text) > MaxLine {
+				long++
+			}
+			if l.Num <= headLines && generated.MatchString(l.Text) {
+				if l.Added {
+					addedMarker = true
+				} else {
+					removedMarker = true
+				}
+			}
+		}
+	}
+	switch {
+	case lines > 0 && long == lines:
+		return Minified
+	case addedMarker && (f.Status == patch.Added || removedMarker):
+		return Generated
+	}
+	return ""
 }
 
 func vendored(p string) bool {
-	dirs := strings.Split(path.Dir(p), "/")
-	return slices.ContainsFunc(vendorDirs, func(d string) bool { return slices.Contains(dirs, d) })
+	first, _, nested := strings.Cut(p, "/")
+	return nested && slices.Contains(vendorDirs, first)
 }
 
 // Tests says whether test files changed alongside the other files.

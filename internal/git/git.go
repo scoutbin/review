@@ -52,12 +52,10 @@ func isKind(err error, kind Kind) bool {
 // Repo is a repository root.
 type Repo struct {
 	Dir string
-	// attrSource is the commit whose .gitattributes apply, empty for the
-	// working tree.
+	// attrSource is the tree-ish whose .gitattributes apply to every command,
+	// so the change under review cannot set its own attributes. Empty reads
+	// the working tree.
 	attrSource string
-	// attrCached reads .gitattributes from the index instead of the working
-	// tree.
-	attrCached bool
 }
 
 // Open returns the repository at dir. An empty dir means the nearest directory

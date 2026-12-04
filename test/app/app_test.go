@@ -117,7 +117,7 @@ func TestExitCodes(t *testing.T) {
 	}{
 		{"empty input", "", []string{"summary"}, 1, "review patch from stdin\nno changes\n", ""},
 		{"text without a diff", "just a message\n", []string{"diff"}, 1, "review patch from stdin\nno changes\n", ""},
-		{"only skipped files", lockfileOnly, []string{"diff"}, 0, "review patch from stdin\nskipped: 1 lockfile\nno reviewable files\n", ""},
+		{"only skipped files", lockfileOnly, []string{"diff"}, 0, "review patch from stdin\nskipped: 1 lockfile\n  go.sum  lockfile, +1 -1\nno reviewable files\n", ""},
 		{"truncated hunk", "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n", []string{"diff"}, 2, "", "hunk ends early"},
 		{"root with a patch", "", []string{"diff", "-", "--root", "."}, 2, "", "--root does not apply"},
 	}

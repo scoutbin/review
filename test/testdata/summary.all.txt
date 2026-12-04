@@ -1,5 +1,9 @@
 review patch from stdin
 5 files, +10 -3, skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary
+  api/api.pb.go  generated, +2 -0
+  assets/logo.png  binary
+  go.sum  lockfile, +1 -0
+  vendor/github.com/c/d/d.go  vendored, +1 -0
 deleted: 1 file, 2 lines removed
 look at:
   scripts/                       code changed, no test changed

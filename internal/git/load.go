@@ -33,7 +33,18 @@ type Change struct {
 // files that are not ignored, as added files. It never writes to the
 // repository.
 func (r Repo) Load(rng Range) (Change, error) {
-	r.attrSource, r.attrCached = "", rng.Scope == ScopeStaged
+	attrBase := rng.Base
+	if rng.Scope == ScopeUnstaged {
+		attrBase = rng.Head
+	}
+	r.attrSource = attrBase
+	if attrBase == "" {
+		tree, err := r.emptyTree()
+		if err != nil {
+			return Change{}, err
+		}
+		r.attrSource = tree
+	}
 	args := slices.Clone(diffArgs)
 	if rng.Scope == ScopeStaged {
 		args = append(args, "--cached")
@@ -46,7 +57,6 @@ func (r Repo) Load(rng Range) (Change, error) {
 		args = append(args, "--end-of-options", base)
 	}
 	if rng.Scope == ScopeCommits {
-		r.attrSource = rng.Head
 		args = append(args, rng.Head)
 	}
 	out, err := r.git("", append(args, "--")...)
@@ -66,6 +76,9 @@ func (r Repo) Load(rng Range) (Change, error) {
 			return Change{}, err
 		}
 	}
+	if attrBase == "" {
+		return c, nil
+	}
 	return c, r.markAttributes(c)
 }
 
@@ -75,6 +88,10 @@ func (r Repo) diffBase(rng Range) (string, error) {
 	if rng.Base != "" {
 		return rng.Base, nil
 	}
+	return r.emptyTree()
+}
+
+func (r Repo) emptyTree() (string, error) {
 	out, err := r.git("", "hash-object", "-t", "tree", os.DevNull)
 	return strings.TrimSpace(string(out)), err
 }
@@ -146,7 +163,7 @@ func (r Repo) addUntracked(c *Change) error {
 // read, and false for what is not a file or a link, such as a nested
 // repository.
 func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
-	f = patch.File{Path: p, Status: patch.Added, Untracked: true}
+	f = patch.File{Path: p, Status: patch.Added, Untracked: true, NewMode: "100644"}
 	full := r.abs(p)
 	fi, err := os.Lstat(full)
 	if err != nil {
@@ -160,7 +177,11 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 			return f, false, false
 		}
 		data = []byte(target)
+		f.NewMode = "120000"
 	case fi.Mode().IsRegular():
+		if fi.Mode()&0o111 != 0 {
+			f.NewMode = "100755"
+		}
 		if !read || fi.Size() > change.MaxSize {
 			return f, true, true
 		}
@@ -193,7 +214,8 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 }
 
 // markAttributes marks the files that .gitattributes calls generated or
-// vendored.
+// vendored, as the base commit has it. The change under review cannot mark
+// its own paths.
 func (r Repo) markAttributes(c Change) error {
 	if len(c.Files) == 0 {
 		return nil
@@ -202,11 +224,7 @@ func (r Repo) markAttributes(c Change) error {
 	for _, f := range c.Files {
 		in.WriteString(f.Path + "\x00")
 	}
-	args := []string{"check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored"}
-	if r.attrCached {
-		args = slices.Insert(args, 1, "--cached")
-	}
-	out, err := r.git(in.String(), args...)
+	out, err := r.git(in.String(), "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored")
 	if err != nil {
 		return err
 	}

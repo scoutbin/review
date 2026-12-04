@@ -68,7 +68,23 @@ type document struct {
 	Command string         `json:"command"`
 	Range   any            `json:"range"`
 	Skipped change.Skipped `json:"skipped"`
+	Files   []skippedFile  `json:"skippedFiles"`
 	Results any            `json:"results"`
+}
+
+type skippedFile struct {
+	Path    string `json:"path"`
+	Reason  string `json:"reason"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+}
+
+func skippedFiles(c change.Change) []skippedFile {
+	out := []skippedFile{}
+	for _, f := range c.SkippedFiles {
+		out = append(out, skippedFile(f))
+	}
+	return out
 }
 
 type diffResults struct {
@@ -238,7 +254,7 @@ func DiffJSON(src any, c change.Change) []byte {
 		}
 		r.Files = append(r.Files, df)
 	}
-	return marshal(document{Schema, "diff", src, c.Skipped, r})
+	return marshal(document{Schema, "diff", src, c.Skipped, skippedFiles(c), r})
 }
 
 func jsonLines(lines []patch.Line) []diffLine {
@@ -271,7 +287,7 @@ func SummaryJSON(src any, c change.Change) []byte {
 		r.Totals.Removed += f.Removed
 	}
 	r.Totals.Files = len(c.Files)
-	return marshal(document{Schema, "summary", src, c.Skipped, r})
+	return marshal(document{Schema, "summary", src, c.Skipped, skippedFiles(c), r})
 }
 
 func symbolsJSON(c change.Change) *symbolSummary {

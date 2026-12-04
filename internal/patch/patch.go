@@ -30,6 +30,10 @@ type File struct {
 	Hunks   []Hunk
 	OldOID  string
 	NewOID  string
+	// OldMode and NewMode are the file modes such as "100644", empty where the
+	// patch does not tell one.
+	OldMode string
+	NewMode string
 	// Untracked is set on a file git does not track, which is read from disk.
 	Untracked bool
 }
@@ -172,10 +176,14 @@ func (p *parser) setPaths(oldPath, newPath string) {
 func (p *parser) extended(line string) {
 	f := p.cur
 	switch {
+	case strings.HasPrefix(line, "old mode "):
+		f.OldMode = line[len("old mode "):]
+	case strings.HasPrefix(line, "new mode "):
+		f.NewMode = line[len("new mode "):]
 	case strings.HasPrefix(line, "new file mode "):
-		f.Status, f.OldPath = Added, ""
+		f.Status, f.OldPath, f.NewMode = Added, "", line[len("new file mode "):]
 	case strings.HasPrefix(line, "deleted file mode "):
-		f.Status, f.OldPath = Deleted, ""
+		f.Status, f.OldPath, f.OldMode = Deleted, "", line[len("deleted file mode "):]
 	case strings.HasPrefix(line, "rename from "):
 		f.Status = Renamed
 		f.OldPath, _ = unquote(line[len("rename from "):])
@@ -183,8 +191,11 @@ func (p *parser) extended(line string) {
 		f.Status = Renamed
 		f.Path, _ = unquote(line[len("rename to "):])
 	case strings.HasPrefix(line, "index "):
-		names, _, _ := strings.Cut(line[len("index "):], " ")
+		names, mode, _ := strings.Cut(line[len("index "):], " ")
 		f.OldOID, f.NewOID, _ = strings.Cut(names, "..")
+		if mode != "" {
+			f.OldMode, f.NewMode = mode, mode
+		}
 	case strings.HasPrefix(line, "Binary files "), line == "GIT binary patch":
 		f.Status = Binary
 	}

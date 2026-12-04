@@ -133,6 +133,9 @@ func TestRangeForms(t *testing.T) {
 	}{
 		{"two dots compare two commits and ignore the working tree", []string{"summary", "--all", "main..feature"}, 0, `review <main>..<feature>
 4 files, 0 symbols changed (0 added, 0 removed, 0 modified), skipped: 1 generated, 1 vendored, 1 large
+  big.txt  large, +210000 -0
+  gen/out.txt  generated, +1 -1
+  third/lib.txt  vendored, +1 -1
 deleted: 1 file, 1 line removed
 look at:
   ./            code changed, no test changed
@@ -156,6 +159,9 @@ complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max
 `},
 		{"three dots start at the merge base", []string{"summary", "--all", "main...feature"}, 0, `review <base>..<feature>
 3 files, 0 symbols changed (0 added, 0 removed, 0 modified), skipped: 1 generated, 1 vendored, 1 large
+  big.txt  large, +210000 -0
+  gen/out.txt  generated, +1 -1
+  third/lib.txt  vendored, +1 -1
 look at:
   ./            code changed, no test changed
   gen/keep.txt  2 lines changed, not parsed
@@ -224,7 +230,7 @@ func TestWorkingTreeDiffShowsUntrackedFilesAsAdded(t *testing.T) {
 			t.Errorf("diff lacks %q:\n%s", want, got)
 		}
 	}
-	for _, unwanted := range []string{"ignored.log", "go.sum", "\r", "blob.bin", "big.log"} {
+	for _, unwanted := range []string{"ignored.log", "go.sum (", "\r", "blob.bin (", "big.log ("} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("diff has %q:\n%s", unwanted, got)
 		}
