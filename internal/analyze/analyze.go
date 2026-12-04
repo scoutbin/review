@@ -79,7 +79,7 @@ func inspect(ctx context.Context, eng *engine.Engine, src *git.Sources, f change
 	if err == nil {
 		var head side
 		if head, err = parse(ctx, eng, f.Path, src.Head, f.File); err == nil {
-			res := Compare(f.Path, cmp.Or(head.Lang.ID, base.Lang.ID), base.File.Symbols, head.File.Symbols, f.Hunks)
+			res := Compare(f.Path, cmp.Or(head.Lang.ID, base.Lang.ID), base, head, f.Hunks)
 			measure(ctx, eng, [2]side{base, head}, &res)
 			f.Parsed, f.Symbols, f.Outside, f.API = true, res.Symbols, res.Outside, res.API
 			for _, imp := range head.File.Imports {

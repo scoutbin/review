@@ -76,22 +76,24 @@ unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
 ```
 
-`review diff` on the same range, first lines:
+`review diff` on the same range, one file:
 
 ```text
 internal/app/outline.go (modified)
-@@ +273,3 @@ func (o *outliner) render(k, refs int) ([]byte, error) {
+modified function encloses(outer, inner *symbols.Symbol) bool  cyclomatic 2 -> 4
+@@ -272,3 +272,9 @@
+
 +// encloses reports whether inner nests under outer. Two symbols on the same
 +// lines, such as fields declared together, nest only when inner names outer as
 +// its container.
-modified function encloses(outer, inner *symbols.Symbol) bool  cyclomatic 2 -> 4
-@@ +277,3 @@
+ func encloses(outer, inner *symbols.Symbol) bool {
 +	if outer.StartLine == inner.StartLine && outer.EndLine == inner.EndLine {
 +		return inner.Container == outer.Name
 +	}
+ 	return outer.StartLine <= inner.StartLine && inner.EndLine <= outer.EndLine
 ```
 
-`review diff` is the drill-down. It prints the changed lines, grouped by file and then by changed symbol, with one context line above and below each run of changed lines. A removed symbol shows its signature, and a deleted file shows its line count. Files without a grammar show plain hunks. A modified function shows `cyclomatic B -> A` when its complexity changed.
+`review diff` is the drill-down. It prints the changed lines, grouped by file and then by changed symbol, with one context line above and below each run of changed lines. Comment lines directly above a symbol belong to that symbol. A removed symbol shows its signature, and a deleted file shows its line count. Files without a grammar show plain hunks. A modified function shows `cyclomatic B -> A` when its complexity changed.
 
 `review summary` is the brief, and bare `review` runs it. `--all` lists every fact to look at, every file, changed symbol and API change, and every changed function with its complexity before and after.
 

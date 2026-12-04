@@ -46,18 +46,21 @@ type entity struct {
 // Compare matches the symbols of both sides of a file by kind, container and
 // name, then gives each changed line to the innermost symbol that holds it,
 // on the side the line is numbered in. Symbols with the same key are matched
-// in order of appearance. A line outside every symbol stays in Outside.
-func Compare(file, langID string, base, head []symbols.Symbol, hunks []patch.Hunk) Result {
+// in order of appearance. A symbol holds the comment lines directly above it
+// too. A line outside every symbol stays in Outside.
+func Compare(file, langID string, baseSide, headSide side, hunks []patch.Hunk) Result {
+	base, head := baseSide.File.Symbols, headSide.File.Symbols
 	ents, ofBase, ofHead := match(base, head)
+	docs, docsHead := docStarts(baseSide.Src, base), docStarts(headSide.Src, head)
 	var res Result
 	for _, h := range hunks {
 		out := patch.Hunk{OldStart: h.OldStart, NewStart: h.NewStart, Context: h.Context}
 		for _, l := range h.Lines {
-			syms, of := base, ofBase
+			syms, from, of := base, docs, ofBase
 			if l.Added {
-				syms, of = head, ofHead
+				syms, from, of = head, docsHead, ofHead
 			}
-			i := innermost(syms, l.Num)
+			i := innermost(syms, from, l.Num)
 			if i < 0 {
 				out.Lines = append(out.Lines, l)
 				continue
@@ -120,14 +123,15 @@ func match(base, head []symbols.Symbol) (ents []entity, ofBase, ofHead []int) {
 }
 
 // innermost returns the index of the narrowest symbol that holds line, the
-// later of two equally narrow ones, or -1.
-func innermost(syms []symbols.Symbol, line int) int {
+// later of two equally narrow ones, or -1. A symbol starts at its entry in
+// from.
+func innermost(syms []symbols.Symbol, from []int, line int) int {
 	best := -1
 	for i, s := range syms {
-		if line < s.StartLine || line > s.EndLine {
+		if line < from[i] || line > s.EndLine {
 			continue
 		}
-		if best < 0 || s.EndLine-s.StartLine <= syms[best].EndLine-syms[best].StartLine {
+		if best < 0 || s.EndLine-from[i] <= syms[best].EndLine-from[best] {
 			best = i
 		}
 	}
