@@ -10,5 +10,6 @@ look at:
   internal/auth/session_test.go  3 lines changed
 tests: 1 test file changed alongside 4 other files
 sensitive: 2 files (1 dependency, 1 mode)
+secrets: none
 note: symbols, API and complexity need a git range
 next: review diff for the changed lines

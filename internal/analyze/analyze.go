@@ -15,6 +15,7 @@ import (
 	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/git"
 	"github.com/scoutbin/review/internal/patch"
+	"github.com/scoutbin/review/internal/secret"
 	"github.com/scoutbin/syntax/engine"
 	"github.com/scoutbin/syntax/lang"
 	"github.com/scoutbin/syntax/symbols"
@@ -63,6 +64,7 @@ func Run(ctx context.Context, eng *engine.Engine, src *git.Sources, c change.Cha
 	if err := readWorkflows(src, sensitive, vendoredPaths(c)); err != nil {
 		return change.Change{}, err
 	}
+	redactSensitive(sensitive)
 	c.Files, c.Sensitive, c.Analyzed = files, sensitive, true
 	for _, f := range files {
 		if len(f.Hunks) > 0 && !f.Parsed {
@@ -90,8 +92,9 @@ func inspect(ctx context.Context, eng *engine.Engine, src *git.Sources, f change
 			measure(ctx, eng, [2]side{base, head}, &res)
 			f.Parsed, f.Symbols, f.Outside, f.API = true, res.Symbols, res.Outside, res.API
 			for _, imp := range head.File.Imports {
-				f.Imports = append(f.Imports, imp.Path)
+				f.Imports = append(f.Imports, redact(imp.Path))
 			}
+			redactSymbols(f.Symbols, f.API)
 		}
 	}
 	if errors.Is(err, errUnparsed) {
@@ -181,4 +184,40 @@ func longLine(data []byte) bool {
 		data = rest
 	}
 	return false
+}
+
+// redact masks the credentials in text that is cut from the source of a file,
+// as the hunks of a change are masked already.
+func redact(s string) string {
+	if ms := secret.Find(s); len(ms) > 0 {
+		return secret.Redact(s, ms)
+	}
+	return s
+}
+
+func redactSymbols(symbols []change.Symbol, api []change.API) {
+	for i := range symbols {
+		s := &symbols[i]
+		s.Container, s.Name, s.Signature = redact(s.Container), redact(s.Name), redact(s.Signature)
+	}
+	for i := range api {
+		a := &api[i]
+		a.Container, a.Name, a.Signature, a.OldSignature = redact(a.Container), redact(a.Name), redact(a.Signature), redact(a.OldSignature)
+	}
+}
+
+// redactSensitive masks the credentials in the text that dependency and
+// workflow findings copy from manifests and workflows. Both slices were built
+// by this run, so they are changed in place.
+func redactSensitive(files []change.SensitiveFile) {
+	for _, f := range files {
+		for i := range f.Dependencies {
+			d := &f.Dependencies[i]
+			d.Name, d.From, d.To, d.Source, d.Origin = redact(d.Name), redact(d.From), redact(d.To), redact(d.Source), redact(d.Origin)
+		}
+		for i := range f.Workflow {
+			w := &f.Workflow[i]
+			w.Job, w.Step, w.Detail = redact(w.Job), redact(w.Step), redact(w.Detail)
+		}
+	}
 }

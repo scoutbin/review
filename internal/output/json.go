@@ -140,14 +140,17 @@ type diffLine struct {
 type summaryResults struct {
 	Files []summaryFile `json:"files"`
 	// Symbols and API are absent for a patch, which has no sources.
-	Symbols     *symbolSummary  `json:"symbols,omitempty"`
-	API         *[]apiChange    `json:"api,omitempty"`
-	Complexity  *complexityDoc  `json:"complexity,omitempty"`
-	Totals      totals          `json:"totals"`
-	Tests       change.Tests    `json:"tests"`
-	LookAt      []lookAt        `json:"lookAt"`
-	Sensitive   []sensitiveFile `json:"sensitive"`
-	Unavailable []string        `json:"unavailable"`
+	Symbols    *symbolSummary  `json:"symbols,omitempty"`
+	API        *[]apiChange    `json:"api,omitempty"`
+	Complexity *complexityDoc  `json:"complexity,omitempty"`
+	Totals     totals          `json:"totals"`
+	Tests      change.Tests    `json:"tests"`
+	LookAt     []lookAt        `json:"lookAt"`
+	Sensitive  []sensitiveFile `json:"sensitive"`
+	Secrets    []secretFinding `json:"secrets"`
+	// SecretsNotListed counts the credentials past the limit of Secrets.
+	SecretsNotListed int      `json:"secretsNotListed,omitempty"`
+	Unavailable      []string `json:"unavailable"`
 }
 
 type lookAt struct {
@@ -156,6 +159,17 @@ type lookAt struct {
 	Line   int        `json:"line,omitempty"`
 	Symbol string     `json:"symbol,omitempty"`
 	Detail string     `json:"detail"`
+}
+
+// secretFinding names a credential by detector, place and the fixed part of
+// its format. It has no value.
+type secretFinding struct {
+	Path     string `json:"path"`
+	Line     int    `json:"line"`
+	Detector string `json:"detector"`
+	Prefix   string `json:"prefix"`
+	Length   int    `json:"length,omitempty"`
+	Test     bool   `json:"test,omitempty"`
 }
 
 type sensitiveFile struct {
@@ -329,7 +343,7 @@ func jsonLines(lines []patch.Line) []diffLine {
 
 // SummaryJSON is the document of the summary command.
 func SummaryJSON(src any, c change.Change) []byte {
-	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), LookAt: []lookAt{}, Sensitive: []sensitiveFile{}, Unavailable: patchUnavailable}
+	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), LookAt: []lookAt{}, Sensitive: []sensitiveFile{}, Secrets: []secretFinding{}, SecretsNotListed: c.SecretsUnlisted, Unavailable: patchUnavailable}
 	facts := brief.Patch(c)
 	if c.Analyzed {
 		r.Unavailable = rangeUnavailable
@@ -341,6 +355,9 @@ func SummaryJSON(src any, c change.Change) []byte {
 	}
 	for _, s := range c.Sensitive {
 		r.Sensitive = append(r.Sensitive, sensitiveJSON(s))
+	}
+	for _, s := range c.Secrets {
+		r.Secrets = append(r.Secrets, secretFinding{s.Path, s.Line, s.Detector, s.Prefix, s.Size, s.Test})
 	}
 	for _, f := range c.Files {
 		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.OldMode, f.NewMode, f.Added, f.Removed})

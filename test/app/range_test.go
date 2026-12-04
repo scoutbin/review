@@ -143,6 +143,7 @@ look at:
 api: no changes
 tests: no test file changed (4 other files)
 sensitive: none
+secrets: none
 complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
@@ -169,6 +170,7 @@ look at:
 api: no changes
 tests: no test file changed (3 other files)
 sensitive: none
+secrets: none
 complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
@@ -196,6 +198,7 @@ look at:
 api: 1 added, 0 removed, 0 signature changed
 tests: no test file changed (7 other files)
 sensitive: 1 file (1 dependency)
+secrets: none
 complexity: 1 function changed, cyclomatic +1 -0, max nesting 0
 unparsed: 2 files, shown as plain hunks in diff
 next: review diff for the changed lines

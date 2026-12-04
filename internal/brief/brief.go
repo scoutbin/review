@@ -24,6 +24,7 @@ type Kind string
 
 // Kinds of fact, from the one a reviewer reads first.
 const (
+	Secret        Kind = "secret"
 	Untracked     Kind = "untracked"
 	Sensitive     Kind = "sensitive"
 	Dependency    Kind = "dependency"
@@ -39,7 +40,7 @@ const (
 )
 
 var rank = map[Kind]int{
-	Untracked: 5, Sensitive: 6, Dependency: 6, Workflow: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
+	Secret: 4, Untracked: 5, Sensitive: 6, Dependency: 6, Workflow: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
 	Untested: 50, Unparsed: 60, LargeFunction: 70, LargeFile: 80,
 }
 
@@ -64,9 +65,9 @@ func rankOf(f Fact) int {
 	return rankComplexityWarn
 }
 
-// maxNotable bounds the notable dependency changes of one manifest, or the
-// findings of one workflow, that the brief lists, so a file that adds many does
-// not push out other facts.
+// maxNotable bounds the notable dependency changes of one manifest, the
+// findings of one workflow and the credentials of one file that the brief
+// lists, so a file that adds many does not push out other facts.
 const maxNotable = 5
 
 // maxLargest bounds the largest files and the largest functions of a patch.
@@ -116,6 +117,7 @@ func Range(c change.Change) []Fact {
 	}
 	facts = append(facts, untested(c)...)
 	facts = append(facts, sensitive(c)...)
+	facts = append(facts, secrets(c)...)
 	return sorted(facts)
 }
 
@@ -125,6 +127,7 @@ func Range(c change.Change) []Fact {
 // through one of those functions is not listed again.
 func Patch(c change.Change) []Fact {
 	facts := append(untested(c), sensitive(c)...)
+	facts = append(facts, secrets(c)...)
 	var files, funcs []Fact
 	type key struct{ path, fn string }
 	sizes := map[key]int{}
@@ -181,6 +184,42 @@ func sensitive(c change.Change) []Fact {
 		facts = append(facts, listed...)
 	}
 	return facts
+}
+
+// secrets lists the credentials of c, the first maxNotable of each file. A file
+// with more adds the count to its first fact.
+func secrets(c change.Change) []Fact {
+	var facts []Fact
+	for i := 0; i < len(c.Secrets); {
+		j := i
+		for j < len(c.Secrets) && c.Secrets[j].Path == c.Secrets[i].Path {
+			j++
+		}
+		for k, s := range c.Secrets[i:min(j, i+maxNotable)] {
+			f := Fact{Kind: Secret, Path: s.Path, Line: s.Line, Detail: SecretDetail(s)}
+			if k == 0 && j-i > maxNotable {
+				f.Detail += ", " + strconv.Itoa(j-i-maxNotable) + " not listed"
+			}
+			facts = append(facts, f)
+		}
+		i = j
+	}
+	return facts
+}
+
+// SecretDetail names the detector of a credential, then the prefix and the
+// length that its format fixes, and whether the file is a test file. It never
+// has the credential.
+func SecretDetail(s change.Secret) string {
+	detail := s.Detector + " (" + s.Prefix + "..."
+	if s.Size > 0 {
+		detail += ", " + strconv.Itoa(s.Size) + " chars"
+	}
+	detail += ")"
+	if s.Test {
+		detail += ", in a test file"
+	}
+	return detail
 }
 
 // notable lists the changes of a manifest or lockfile that are not plain

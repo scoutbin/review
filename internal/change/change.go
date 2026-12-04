@@ -72,14 +72,18 @@ type SkippedFile struct {
 // lists each file counted in Skipped, in path order. Sensitive lists the files
 // of every kind of sensitive file, shown or not, in path order. Analyzed is
 // set when the files were read on both sides, and Unparsed counts the files
-// that could not be grouped by symbol.
+// that could not be grouped by symbol. Secrets lists the credentials on added
+// lines of every file, shown or skipped, in path and line order, up to
+// MaxSecrets, and SecretsUnlisted counts those past the limit.
 type Change struct {
-	Files        []File
-	Skipped      Skipped
-	SkippedFiles []SkippedFile
-	Sensitive    []SensitiveFile
-	Analyzed     bool
-	Unparsed     int
+	Files           []File
+	Skipped         Skipped
+	SkippedFiles    []SkippedFile
+	Sensitive       []SensitiveFile
+	Secrets         []Secret
+	SecretsUnlisted int
+	Analyzed        bool
+	Unparsed        int
 }
 
 // headLines is how many lines from the top of a file may carry the generated
@@ -102,8 +106,9 @@ var (
 // New drops the skipped files of a patch and counts them. marks names a skip
 // reason for a path that the patch alone does not tell, such as an attribute
 // or the size of a file. Files after the first MaxFiles, in path order, count
-// as large. Every file is checked for sensitive kinds, whatever its skip
-// reason or place.
+// as large. Every file is checked for sensitive kinds and credentials,
+// whatever its skip reason or place, and the lines of the files kept are
+// masked.
 func New(files []patch.File, marks map[string]string) Change {
 	files = slices.Clone(files)
 	slices.SortStableFunc(files, func(a, b patch.File) int { return cmp.Compare(a.Path, b.Path) })
@@ -117,9 +122,11 @@ func New(files []patch.File, marks map[string]string) Change {
 			reason = skip(f, marks[f.Path])
 		}
 		added, removed := counts(f)
+		masked, found, over := maskSecrets(f, MaxSecrets-len(c.Secrets))
+		c.Secrets, c.SecretsUnlisted = append(c.Secrets, found...), c.SecretsUnlisted+over
 		switch reason {
 		case "":
-			c.Files = append(c.Files, File{File: f, Added: added, Removed: removed})
+			c.Files = append(c.Files, File{File: masked, Added: added, Removed: removed})
 			continue
 		case Lockfile:
 			c.Skipped.Lockfile++

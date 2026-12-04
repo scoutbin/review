@@ -10,6 +10,7 @@ import (
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/complexity"
 	"github.com/scoutbin/review/internal/patch"
+	"github.com/scoutbin/review/internal/secret"
 	"github.com/scoutbin/review/internal/text"
 )
 
@@ -187,7 +188,7 @@ const maxLookAt = 10
 // and API change.
 func SummaryText(header string, c change.Change, all bool) string {
 	var b strings.Builder
-	if len(c.Sensitive) == 0 && !intro(&b, header, c, all) {
+	if len(c.Sensitive) == 0 && len(c.Secrets) == 0 && !intro(&b, header, c, all) {
 		return b.String()
 	}
 	b.Reset()
@@ -211,6 +212,7 @@ func SummaryText(header string, c change.Change, all bool) string {
 	}
 	b.WriteString(testsLine(c.Tests()) + "\n")
 	b.WriteString(sensitiveLine(c.Sensitive) + "\n")
+	b.WriteString(secretsLine(c) + "\n")
 	if c.Analyzed {
 		b.WriteString(complexityLine(c.Complexity()) + "\n")
 		if c.Unparsed > 0 {
@@ -269,19 +271,36 @@ func writeLookAt(b *strings.Builder, facts []brief.Fact, all bool) {
 	}
 	var pathW, symW int
 	for _, f := range shown {
-		pathW = max(pathW, len(text.Escape(f.Path)))
-		symW = max(symW, len(text.Escape(f.Symbol)))
+		pathW = max(pathW, len(place(f)))
+		symW = max(symW, len(text.Escape(symbol(f))))
 	}
 	for _, f := range shown {
-		row := "  " + pad(text.Escape(f.Path), pathW) + "  "
-		if f.Symbol != "" {
-			row += pad(text.Escape(f.Symbol), symW) + "  "
+		row := "  " + pad(place(f), pathW) + "  "
+		if sym := symbol(f); sym != "" {
+			row += pad(text.Escape(sym), symW) + "  "
 		}
 		b.WriteString(row + text.Escape(f.Detail) + "\n")
 	}
 	if more := len(facts) - len(shown); more > 0 {
 		b.WriteString("  +" + strconv.Itoa(more) + " more, use --all\n")
 	}
+}
+
+// place is the path of a fact, with the line for a credential.
+func place(f brief.Fact) string {
+	if f.Kind == brief.Secret {
+		return text.Escape(f.Path) + ":" + strconv.Itoa(f.Line)
+	}
+	return text.Escape(f.Path)
+}
+
+// symbol is the symbol column of a fact, which a credential fills with its
+// kind.
+func symbol(f brief.Fact) string {
+	if f.Kind == brief.Secret {
+		return string(brief.Secret)
+	}
+	return f.Symbol
 }
 
 func pad(s string, w int) string {
@@ -327,6 +346,31 @@ func sensitiveLine(files []change.SensitiveFile) string {
 		}
 	}
 	return "sensitive: " + count(len(files), "file") + " (" + strings.Join(parts, ", ") + ")"
+}
+
+// secretsLine counts the credentials found, and per detector how many.
+func secretsLine(c change.Change) string {
+	total := len(c.Secrets) + c.SecretsUnlisted
+	if total == 0 {
+		return "secrets: none"
+	}
+	var parts []string
+	for _, name := range secret.Names() {
+		n := 0
+		for _, s := range c.Secrets {
+			if s.Detector == name {
+				n++
+			}
+		}
+		if n > 0 {
+			parts = append(parts, strconv.Itoa(n)+" "+name)
+		}
+	}
+	out := "secrets: " + strconv.Itoa(total) + " (" + strings.Join(parts, ", ") + ")"
+	if c.SecretsUnlisted > 0 {
+		out += ", " + strconv.Itoa(c.SecretsUnlisted) + " not counted by detector"
+	}
+	return out
 }
 
 func complexityLine(t change.ComplexityTotals) string {
@@ -446,12 +490,32 @@ func writeAll(b *strings.Builder, c change.Change) {
 			b.WriteByte('\n')
 		}
 	}
+	writeSecrets(b, c)
 	if c.Analyzed {
 		writeSymbols(b, c)
 		writeAPI(b, c)
 		writeComplexity(b, c)
 		writeDependencies(b, c)
 		writeWorkflows(b, c)
+	}
+}
+
+// writeSecrets lists every credential found, one per line.
+func writeSecrets(b *strings.Builder, c change.Change) {
+	if len(c.Secrets) == 0 {
+		return
+	}
+	shown := c.Secrets[:min(len(c.Secrets), maxDependencyLines)]
+	var placeW int
+	for _, s := range shown {
+		placeW = max(placeW, len(text.Escape(s.Path))+1+len(strconv.Itoa(s.Line)))
+	}
+	b.WriteString("secrets:\n")
+	for _, s := range shown {
+		b.WriteString("  " + pad(text.Escape(s.Path)+":"+strconv.Itoa(s.Line), placeW) + "  " + brief.SecretDetail(s) + "\n")
+	}
+	if more := len(c.Secrets) + c.SecretsUnlisted - len(shown); more > 0 {
+		b.WriteString("  +" + strconv.Itoa(more) + " more, see --json\n")
 	}
 }
 

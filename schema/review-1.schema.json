@@ -250,6 +250,7 @@
             "tests",
             "lookAt",
             "sensitive",
+            "secrets",
             "unavailable"
           ],
           "properties": {
@@ -300,7 +301,7 @@
             },
             "lookAt": {
               "type": "array",
-              "description": "What a reviewer looks at first, ranked: untracked files, sensitive files with the notable dependency changes of their manifests and the notable findings of their workflows, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
+              "description": "What a reviewer looks at first, ranked: secrets, untracked files, sensitive files with the notable dependency changes of their manifests and the notable findings of their workflows, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
               "items": {
                 "type": "object",
                 "required": ["fact", "path", "detail"],
@@ -316,6 +317,7 @@
                       "large-function",
                       "large-file",
                       "untracked",
+                      "secret",
                       "sensitive",
                       "dependency",
                       "workflow"
@@ -330,6 +332,35 @@
                   "detail": { "type": "string" }
                 }
               }
+            },
+            "secrets": {
+              "type": "array",
+              "description": "The credentials with a well-known format in added lines, in path and line order, never their value. Each has a lookAt entry with the fact secret, up to the limit.",
+              "items": {
+                "type": "object",
+                "required": ["path", "line", "detector", "prefix"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "line": { "type": "integer" },
+                  "detector": { "type": "string" },
+                  "prefix": {
+                    "type": "string",
+                    "description": "The fixed start of the credential, for a private key the header."
+                  },
+                  "length": {
+                    "type": "integer",
+                    "description": "Characters of the credential. Absent for a private key."
+                  },
+                  "test": {
+                    "type": "boolean",
+                    "description": "Present and true when the path is a test file."
+                  }
+                }
+              }
+            },
+            "secretsNotListed": {
+              "type": "integer",
+              "description": "Credentials past the limit that are masked and not listed. Absent when none."
             },
             "sensitive": {
               "type": "array",
