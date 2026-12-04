@@ -76,10 +76,20 @@ func (a *app) commands() []*cli.Command {
 			Name:    "summary",
 			Summary: "Show a reviewer brief of a change: what to look at first and the counts",
 			Args:    rangeArg,
-			Flags:   append(slices.Concat(rootFlag, scopeFlags), cli.Flag{Name: "all", Kind: cli.KindBool, Help: "List every file, symbol and API change, and every fact to look at"}),
+			Flags: append(slices.Concat(rootFlag, scopeFlags), cli.Flag{Name: "all", Kind: cli.KindBool, Help: "List every file, symbol and API change, and every fact to look at"},
+				cli.Flag{Name: "comment", Kind: cli.KindBool, Help: "Write the brief as a pull request comment body in markdown, to pipe into gh pr comment"}),
 			Run: func(c *cli.Context) error {
-				all := c.Bool("all")
-				return a.run(c, func(header string, ch change.Change) string { return output.SummaryText(header, ch, all) }, output.SummaryJSON)
+				all, comment := c.Bool("all"), c.Bool("comment")
+				if comment && c.Bool("json") {
+					return a.finish(c, usage("--comment and --json cannot be combined"))
+				}
+				return a.run(c, func(header string, ch change.Change) string {
+					text := output.SummaryText(header, ch, all)
+					if comment {
+						return output.CommentBody(text)
+					}
+					return text
+				}, output.SummaryJSON)
 			},
 		},
 		{

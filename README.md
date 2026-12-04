@@ -161,7 +161,26 @@ The action installs the review binary. It does not run review.
 
 Outputs: `version` (the installed tag) and `path` (the absolute path of the executable).
 
-A pull request comment action that posts the brief is planned and not yet available.
+## Pull request comment
+
+`--comment` on `summary` writes the brief as a markdown comment body: a hidden marker line, then the text in a code fence so paths and symbol names from the pull request render as plain text. review does not post it and never touches the network or a token. Pipe it into `gh`:
+
+```sh
+review summary --comment main...HEAD | gh pr comment 123 --edit-last --create-if-none --body-file -
+```
+
+In GitHub Actions, run it on `pull_request` with `permissions: contents: read, pull-requests: write`:
+
+```yaml
+- uses: scoutbin/review@<ref>
+- run: review summary --comment "origin/$BASE...HEAD" | gh pr comment "$PR" --edit-last --create-if-none --body-file -
+  env:
+    BASE: ${{ github.base_ref }}
+    PR: ${{ github.event.pull_request.number }}
+    GH_TOKEN: ${{ github.token }}
+```
+
+Check out with `fetch-depth: 0` so the base branch is present. Do not use `pull_request_target` with a checkout of the pull request head. The body is capped at 60,000 bytes and ends with a line counting what was left out. See [SPEC.md](SPEC.md) section 8.
 
 ## Feedback
 

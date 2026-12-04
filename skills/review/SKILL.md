@@ -13,6 +13,6 @@ Always pass a scope or a range. Bare `review` reads stdin when stdin is a pipe o
 
 `git diff | review` also works. A patch has no whole files, so symbols are the function names from hunk headers, and API and complexity are not available. Use a git range for those.
 
-`--all` on `summary` lists every fact, file, symbol and changed function. Add `--json` for structured output. Exit 1 means no changed files, 2 a usage, git or input error.
+`--all` on `summary` lists every fact, file, symbol and changed function. Add `--json` for structured output. `--comment` writes a pull request comment body for a human to pipe into `gh pr comment`, not for review use, and cannot be combined with `--json`. Exit 1 means no changed files, 2 a usage, git or input error.
 
 review reports facts only. It gives no verdict, does not judge whether tests are enough, and reports complexity only for changed functions. Lockfiles, generated, vendored, binary and minified files are counted and not shown.

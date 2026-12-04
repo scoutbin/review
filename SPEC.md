@@ -402,15 +402,61 @@ look at:
   internal/auth/query.go    method Query.next        cyclomatic 17 -> 19, over warn (10)
 ```
 
-## 8. Pull request comment (planned)
+## 8. Pull request comment
 
-Not implemented. There is no `comment` command and no comment action. The intended design:
+`review summary --comment` (and bare `review`, which runs summary) writes the brief as the body of a pull request comment. review only renders. It never posts, never reads a token and never uses the network or `gh`. The user pipes the body into `gh`.
 
-- `review comment [range]` renders the `summary` output as a pull request comment and posts it. GitHub only, opt-in, never run as part of another command.
-- It runs from a composite action in a subdirectory of the repository, after the root install action, on `pull_request` with `contents: read` and `pull-requests: write`. `pull_request_target` with a checkout of the pull request head must not be used, as it runs untrusted code with a write token.
-- One comment per pull request, found by a hidden marker and updated in place. An unchanged body is not touched. With nothing to report, no comment is created and an existing one is updated to say so.
-- The body is capped below GitHub's comment size limit and ends with a line saying how much was left out when cut. It is also written to the job summary.
-- The token comes from the environment, never an argument. review calls the GitHub API directly, not through `gh`. A read-only token, as on pull requests from forks, prints a notice and exits 0.
+- `--comment` exists on `summary` only. `diff --comment` is a usage error (exit 2, code `usage`). `--comment` with `--json` is a usage error (exit 2, code `usage`).
+- Range, scope flags, `--all`, `--root` and a patch on stdin work as for `summary`. The text is the `summary` text, never colored.
+- Stdout is the body and nothing else: the line `<!-- scoutbin/review -->`, then the summary text in a code fence. The marker lets a workflow find its own comment.
+- The fence is backticks, at least three and one more than the longest run of backticks in the text, so no line of the text closes it. Inside it paths and symbol names of the change cannot render as links, images, HTML or mentions. Control characters in them are already escaped (section 10), so a newline cannot occur in a path.
+- The body is at most 60,000 bytes, below GitHub's limit of 65,536 characters. When cut, whole lines are removed from the end of the text inside the fence, and one line after the closing fence says how many: `N lines left out`.
+- Exit codes are those of `summary`. With no changed files the body is still written and the exit code is 1.
+
+````text
+<!-- scoutbin/review -->
+```
+review 782505c..d9ffd10
+2 files, 0 symbols changed (0 added, 0 removed, 0 modified)
+look at:
+  BENCH.md   199 lines changed, not parsed
+  README.md  2 lines changed, not parsed
+...
+```
+````
+
+Post or update the comment with `gh`:
+
+```sh
+review summary --comment main...HEAD | gh pr comment 123 --edit-last --create-if-none --body-file -
+```
+
+`--edit-last` edits the last comment of the current user, so it replaces any earlier comment of that user, not only the brief. A GitHub Actions step:
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit>
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: scoutbin/review@<commit>
+      - run: review summary --comment "origin/$BASE...HEAD" | gh pr comment "$PR" --edit-last --create-if-none --body-file -
+        env:
+          BASE: ${{ github.base_ref }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+```
+
+Pin actions to a commit and pass event data through `env`, never as `${{ }}` inside `run:`.
+
+Use `pull_request`. Never use `pull_request_target` with a checkout of the pull request head: it runs untrusted code with a write token. On pull requests from forks the token is read-only and `gh` fails.
 
 ## 9. Determinism
 
