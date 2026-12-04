@@ -227,3 +227,24 @@ func TestComplexityFactsOrderByValueThenPathThenLine(t *testing.T) {
 		t.Errorf("order = %q, want %q", got, want)
 	}
 }
+
+func TestTestFileComplexityRanksLast(t *testing.T) {
+	prod := file("a/a.go", patch.Modified, 1)
+	prod.Symbols = []change.Symbol{fn("warn", 10, change.Complexity{Before: measure(8, 1), After: measure(12, 1)})}
+	tests := file("a/a_test.go", patch.Modified, 1)
+	tests.Symbols = []change.Symbol{fn("TestBig", 10, change.Complexity{Before: measure(20, 1), After: measure(30, 1)})}
+	large := file("docs/big.txt", patch.Modified, 5000)
+	large.Parsed = false
+	var got []string
+	for _, f := range brief.Range(change.Change{Analyzed: true, Files: []change.File{tests, large, prod}}) {
+		got = append(got, line(f))
+	}
+	want := []string{
+		"complexity a/a.go function warn",
+		"unparsed docs/big.txt ",
+		"complexity a/a_test.go function TestBig",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("facts:\n%q\nwant:\n%q", got, want)
+	}
+}

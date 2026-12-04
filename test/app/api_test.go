@@ -52,6 +52,23 @@ func TestAPIFacts(t *testing.T) {
 			want: []string{"added method C.run"},
 		},
 		{
+			name: "python constant and function under scripts",
+			base: map[string]string{"scripts/x.py": "A = 1\n"},
+			head: map[string]string{"scripts/x.py": "A = 1\nB = 2\n\ndef run():\n    pass\n"},
+		},
+		{
+			name: "python constant and function outside scripts",
+			base: map[string]string{"pkg/x.py": "A = 1\n"},
+			head: map[string]string{"pkg/x.py": "A = 1\nB = 2\n\ndef run():\n    pass\n"},
+			want: []string{"added constant B", "added function run"},
+		},
+		{
+			name: "python function in a nested scripts directory",
+			base: map[string]string{"pkg/scripts/x.py": "A = 1\n"},
+			head: map[string]string{"pkg/scripts/x.py": "A = 1\n\ndef run():\n    pass\n"},
+			want: []string{"added function run"},
+		},
+		{
 			name: "typescript type reflowed with a trailing comma",
 			base: map[string]string{"t.ts": "export function f(a: string, b: number) {}\n"},
 			head: map[string]string{"t.ts": "export function f(\n  a: string,\n  b: number,\n) {}\n"},

@@ -39,15 +39,19 @@ var rank = map[Kind]int{
 }
 
 // Complexity facts rank on both sides of the added API: a function at or over
-// max before it, any other after it.
+// max before it, any other after it. Those of test files rank last.
 const (
 	rankComplexityMax  = 25
 	rankComplexityWarn = 40
+	rankComplexityTest = 90
 )
 
 func rankOf(f Fact) int {
 	if f.Kind != Complexity {
 		return rank[f.Kind]
+	}
+	if change.IsTest(f.Path) {
+		return rankComplexityTest
 	}
 	if f.Level == complexity.Max {
 		return rankComplexityMax

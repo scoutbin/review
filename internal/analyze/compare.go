@@ -188,10 +188,10 @@ func apiOf(file, langID string, e entity, base, head []symbols.Symbol) []change.
 
 // isAPI reports whether s is public API of its file. Syntax marks a name
 // exported by its spelling alone, so this drops what the language keeps out of
-// reach: Bash scripts, Go internal packages, and members of an unexported
+// reach: Bash scripts, files under a scripts directory, Go internal packages, and members of an unexported
 // type. A container that is missing or ambiguous in the file does not count.
 func isAPI(file, langID string, s symbols.Symbol, side []symbols.Symbol) bool {
-	if !s.Exported || langID == bash.ID {
+	if !s.Exported || langID == bash.ID || isScript(file) {
 		return false
 	}
 	if langID == golang.ID && slices.Contains(strings.Split(path.Dir(file), "/"), "internal") {
@@ -211,6 +211,11 @@ func isAPI(file, langID string, s symbols.Symbol, side []symbols.Symbol) bool {
 		owner = &side[i]
 	}
 	return owner == nil || owner.Exported
+}
+
+func isScript(file string) bool {
+	first, _, _ := strings.Cut(file, "/")
+	return first == "scripts" || first == "script"
 }
 
 func isTypeLike(k symbols.Kind) bool {
