@@ -82,7 +82,7 @@ func SummaryText(header string, c change.Change) string {
 	default:
 		b.WriteString("tests: not changed (" + count(t.OtherFiles, "other file") + ")\n")
 	}
-	b.WriteString("symbols, complexity and API changes: not available for a patch, give a git range\n")
+	b.WriteString("symbols, complexity and API changes: not available\n")
 	return b.String()
 }
 
@@ -107,7 +107,7 @@ func skipped(s change.Skipped) string {
 	for _, r := range []struct {
 		n    int
 		name string
-	}{{s.Lockfile, "lockfile"}, {s.Generated, "generated"}, {s.Vendored, "vendored"}, {s.Binary, "binary"}, {s.Minified, "minified"}} {
+	}{{s.Lockfile, "lockfile"}, {s.Generated, "generated"}, {s.Vendored, "vendored"}, {s.Binary, "binary"}, {s.Minified, "minified"}, {s.Large, "large"}} {
 		if r.n > 0 {
 			parts = append(parts, strconv.Itoa(r.n)+" "+r.name)
 		}

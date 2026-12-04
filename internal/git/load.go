@@ -1,0 +1,209 @@
+package git
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/patch"
+)
+
+// diffArgs fix the format of the diff. A flag stands for each setting that a
+// user could change, so the output of a range is the same on every machine.
+var diffArgs = []string{
+	"diff", "--no-ext-diff", "--no-textconv", "--histogram", "-U0", "--find-renames",
+	"--no-color", "--no-relative", "--full-index", "--indent-heuristic", "--inter-hunk-context=0",
+	"--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty", "--submodule=short",
+	"-O" + os.DevNull,
+}
+
+// Change is the files of a range, and the skip reason of the paths that the
+// diff alone does not tell.
+type Change struct {
+	Files []patch.File
+	Marks map[string]string
+}
+
+// Load reads the diff of a range. With the working tree it adds the untracked
+// files that are not ignored, as added files. It never writes to the
+// repository.
+func (r Repo) Load(rng Range) (Change, error) {
+	r.attrSource = ""
+	args := append(slices.Clone(diffArgs), "--end-of-options", rng.Base)
+	if rng.WorkingTree {
+		args = append(args, "--")
+	} else {
+		r.attrSource = rng.Head
+		args = append(args, rng.Head, "--")
+	}
+	out, err := r.git("", args...)
+	if err != nil {
+		return Change{}, err
+	}
+	files, err := patch.Parse(string(out))
+	if err != nil {
+		return Change{}, fail(KindGit, "git diff: %v", err)
+	}
+	c := Change{Files: files, Marks: map[string]string{}}
+	if err := r.markLarge(c, rng.WorkingTree); err != nil {
+		return Change{}, err
+	}
+	if rng.WorkingTree {
+		if err := r.addUntracked(&c); err != nil {
+			return Change{}, err
+		}
+	}
+	return c, r.markAttributes(c)
+}
+
+// markLarge marks the files over change.MaxSize. A file of the working tree is
+// measured on disk, any other by its object.
+func (r Repo) markLarge(c Change, workingTree bool) error {
+	var paths, oids []string
+	for _, f := range c.Files {
+		deleted := f.Status == patch.Deleted
+		if workingTree && !deleted {
+			if fi, err := os.Lstat(r.abs(f.Path)); err == nil && fi.Size() > change.MaxSize {
+				c.Marks[f.Path] = change.Large
+			}
+			continue
+		}
+		oid := f.NewOID
+		if deleted {
+			oid = f.OldOID
+		}
+		if oid != "" && strings.Trim(oid, "0") != "" {
+			paths, oids = append(paths, f.Path), append(oids, oid)
+		}
+	}
+	if len(oids) == 0 {
+		return nil
+	}
+	out, err := r.git(strings.Join(oids, "\n")+"\n", "cat-file", "--batch-check")
+	if err != nil {
+		return err
+	}
+	for i, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || i >= len(paths) {
+			continue
+		}
+		if size, err := strconv.ParseInt(fields[2], 10, 64); err == nil && size > change.MaxSize {
+			c.Marks[paths[i]] = change.Large
+		}
+	}
+	return nil
+}
+
+// addUntracked appends the untracked files that are not ignored. Only the
+// first change.MaxFiles are read, the rest are marked large unread.
+func (r Repo) addUntracked(c *Change) error {
+	out, err := r.git("", "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return err
+	}
+	for i, p := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if p == "" {
+			continue
+		}
+		f, large, ok := r.untracked(p, i < change.MaxFiles)
+		if !ok {
+			continue
+		}
+		if large {
+			c.Marks[p] = change.Large
+		}
+		c.Files = append(c.Files, f)
+	}
+	return nil
+}
+
+// untracked reads a file as an added file. A symlink is shown as its target
+// and is never followed. It reports large for a file that is too large to be
+// read, and false for what is not a file or a link, such as a nested
+// repository.
+func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
+	f = patch.File{Path: p, Status: patch.Added}
+	full := r.abs(p)
+	fi, err := os.Lstat(full)
+	if err != nil {
+		return f, false, false
+	}
+	var data []byte
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		target, err := os.Readlink(full)
+		if err != nil {
+			return f, false, false
+		}
+		data = []byte(target)
+	case fi.Mode().IsRegular():
+		if !read || fi.Size() > change.MaxSize {
+			return f, true, true
+		}
+		file, err := os.Open(full)
+		if err != nil {
+			return f, false, false
+		}
+		defer file.Close()
+		if data, err = io.ReadAll(io.LimitReader(file, change.MaxSize+1)); err != nil {
+			return f, false, false
+		}
+		if len(data) > change.MaxSize {
+			return f, true, true
+		}
+	default:
+		return f, false, false
+	}
+	if bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
+		f.Status = patch.Binary
+		return f, false, true
+	}
+	if len(data) > 0 {
+		h := patch.Hunk{NewStart: 1}
+		for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+			h.Lines = append(h.Lines, patch.Line{Added: true, Num: i + 1, Text: strings.TrimSuffix(line, "\r")})
+		}
+		f.Hunks = []patch.Hunk{h}
+	}
+	return f, false, true
+}
+
+// markAttributes marks the files that .gitattributes calls generated or
+// vendored.
+func (r Repo) markAttributes(c Change) error {
+	if len(c.Files) == 0 {
+		return nil
+	}
+	var in strings.Builder
+	for _, f := range c.Files {
+		in.WriteString(f.Path + "\x00")
+	}
+	out, err := r.git(in.String(), "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored")
+	if err != nil {
+		return err
+	}
+	fields := strings.Split(string(out), "\x00")
+	for i := 0; i+2 < len(fields); i += 3 {
+		p, attr, value := fields[i], fields[i+1], fields[i+2]
+		if value != "set" && value != "true" {
+			continue
+		}
+		switch attr {
+		case "linguist-vendored":
+			c.Marks[p] = change.Vendored
+		case "linguist-generated":
+			if c.Marks[p] != change.Vendored {
+				c.Marks[p] = change.Generated
+			}
+		}
+	}
+	return nil
+}
+
+func (r Repo) abs(p string) string { return filepath.Join(r.Dir, filepath.FromSlash(p)) }

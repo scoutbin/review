@@ -12,9 +12,23 @@ import (
 	"github.com/scoutbin/review/internal/patch"
 )
 
-// MaxLine is the length in bytes of a changed line above which a file counts
-// as minified.
-const MaxLine = 4 << 10
+// Bounds of what review reads. A file or a line over its bound is skipped, and
+// so is every file after the first MaxFiles of a diff.
+const (
+	MaxLine  = 4 << 10
+	MaxSize  = 1 << 20
+	MaxFiles = 5000
+)
+
+// Reasons a file is skipped.
+const (
+	Lockfile  = "lockfile"
+	Generated = "generated"
+	Vendored  = "vendored"
+	Binary    = "binary"
+	Minified  = "minified"
+	Large     = "large"
+)
 
 // Skipped counts the files left out, by reason.
 type Skipped struct {
@@ -23,11 +37,12 @@ type Skipped struct {
 	Vendored  int `json:"vendored"`
 	Binary    int `json:"binary"`
 	Minified  int `json:"minified"`
+	Large     int `json:"large"`
 }
 
 // Total is the number of files left out.
 func (s Skipped) Total() int {
-	return s.Lockfile + s.Generated + s.Vendored + s.Binary + s.Minified
+	return s.Lockfile + s.Generated + s.Vendored + s.Binary + s.Minified + s.Large
 }
 
 // File is a file that is shown, with its changed line counts.
@@ -52,21 +67,32 @@ var (
 	generated  = regexp.MustCompile(`^\s*(?://|#|/\*|\*)?\s*Code generated .* DO NOT EDIT\.`)
 )
 
-// New drops the skipped files of a patch and counts them.
-func New(files []patch.File) Change {
+// New drops the skipped files of a patch and counts them. marks names a skip
+// reason for a path that the patch alone does not tell, such as an attribute
+// or the size of a file. Files after the first MaxFiles, in path order, count
+// as large.
+func New(files []patch.File, marks map[string]string) Change {
+	files = slices.Clone(files)
+	slices.SortStableFunc(files, func(a, b patch.File) int { return cmp.Compare(a.Path, b.Path) })
 	var c Change
-	for _, f := range files {
-		switch skip(f) {
-		case "lockfile":
+	for i, f := range files {
+		reason := Large
+		if i < MaxFiles {
+			reason = skip(f, marks[f.Path])
+		}
+		switch reason {
+		case Lockfile:
 			c.Skipped.Lockfile++
-		case "vendored":
+		case Vendored:
 			c.Skipped.Vendored++
-		case "binary":
+		case Binary:
 			c.Skipped.Binary++
-		case "generated":
+		case Generated:
 			c.Skipped.Generated++
-		case "minified":
+		case Minified:
 			c.Skipped.Minified++
+		case Large:
+			c.Skipped.Large++
 		default:
 			cf := File{File: f}
 			for _, h := range f.Hunks {
@@ -81,27 +107,28 @@ func New(files []patch.File) Change {
 			c.Files = append(c.Files, cf)
 		}
 	}
-	slices.SortStableFunc(c.Files, func(a, b File) int { return cmp.Compare(a.Path, b.Path) })
 	return c
 }
 
-func skip(f patch.File) string {
+func skip(f patch.File, mark string) string {
 	switch {
 	case slices.Contains(lockfiles, path.Base(f.Path)):
-		return "lockfile"
+		return Lockfile
 	case vendored(f.Path):
-		return "vendored"
+		return Vendored
 	case f.Status == patch.Binary:
-		return "binary"
+		return Binary
+	case mark != "":
+		return mark
 	}
 	reason := ""
 	for _, h := range f.Hunks {
 		for _, l := range h.Lines {
 			if len(l.Text) > MaxLine {
-				return "minified"
+				return Minified
 			}
 			if l.Added && generated.MatchString(l.Text) {
-				reason = "generated"
+				reason = Generated
 			}
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/scoutbin/review/internal/change"
+	"github.com/scoutbin/review/internal/git"
 	"github.com/scoutbin/review/internal/output"
 	"github.com/scoutbin/review/internal/patch"
 	"github.com/scoutbin/review/internal/text"
@@ -25,13 +26,16 @@ type Deps struct {
 	// StdinPatch is whether Stdin is a pipe or a file, which holds a patch
 	// when a call names no range. A terminal does not.
 	StdinPatch bool
+	// Dir is the directory the search for a repository starts in.
+	Dir string
 }
 
 // OSDeps returns the Deps of the real process.
 func OSDeps() Deps {
 	info, err := os.Stdin.Stat()
 	piped := err == nil && (info.Mode().IsRegular() || info.Mode()&os.ModeNamedPipe != 0)
-	return Deps{Stdin: os.Stdin, StdinPatch: piped}
+	dir, _ := os.Getwd()
+	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir}
 }
 
 type app struct {
@@ -46,7 +50,10 @@ func Run(t spine.Tool, env spine.Env, deps Deps, args []string) int {
 	return spine.RunWithDefault(t, env, args, cmds[0], cmds...)
 }
 
-var rangeArg = []cli.Arg{{Name: "range", Help: "A git range, or - to read a patch from stdin. Without it a patch on stdin is read"}}
+var (
+	rangeArg = []cli.Arg{{Name: "range", Help: "A..B, A...B, or - to read a patch from stdin. Without it a patch on stdin is read, else the work since the default branch"}}
+	rootFlag = []cli.Flag{{Name: "root", Kind: cli.KindString, Help: "Repository root. Without it the nearest directory above the current one with a .git"}}
+)
 
 func (a *app) commands() []*cli.Command {
 	return []*cli.Command{
@@ -54,6 +61,7 @@ func (a *app) commands() []*cli.Command {
 			Name:    "diff",
 			Summary: "Show the changed lines of a change, without context",
 			Args:    rangeArg,
+			Flags:   rootFlag,
 			Run: func(c *cli.Context) error {
 				return a.run(c, output.DiffText, output.DiffJSON)
 			},
@@ -62,6 +70,7 @@ func (a *app) commands() []*cli.Command {
 			Name:    "summary",
 			Summary: "Show the facts of a change",
 			Args:    rangeArg,
+			Flags:   rootFlag,
 			Run: func(c *cli.Context) error {
 				return a.run(c, output.SummaryText, output.SummaryJSON)
 			},
@@ -69,17 +78,23 @@ func (a *app) commands() []*cli.Command {
 	}
 }
 
+// source is where a change came from, as the text header and the JSON range.
+type source struct {
+	header string
+	json   any
+}
+
 // run reads the change of the call and writes it with the renderer of the
 // output mode. It exits 1 when the change has no files.
-func (a *app) run(c *cli.Context, render func(string, change.Change) string, renderJSON func(output.Source, change.Change) []byte) error {
-	ch, err := a.load(c.Arg("range"))
+func (a *app) run(c *cli.Context, render func(string, change.Change) string, renderJSON func(any, change.Change) []byte) error {
+	ch, src, err := a.load(c.Arg("range"), c.String("root"))
 	if err != nil {
 		return a.finish(c, err)
 	}
 	if c.Bool("json") {
-		a.env.Stdout.Write(renderJSON(output.Stdin, ch))
+		a.env.Stdout.Write(renderJSON(src.json, ch))
 	} else {
-		io.WriteString(a.env.Stdout, render(output.StdinHeader, ch))
+		io.WriteString(a.env.Stdout, render(src.header, ch))
 	}
 	if len(ch.Files) == 0 && ch.Skipped.Total() == 0 {
 		return &cli.ExitError{Code: 1}
@@ -87,11 +102,33 @@ func (a *app) run(c *cli.Context, render func(string, change.Change) string, ren
 	return nil
 }
 
-// load reads the patch the range names.
-func (a *app) load(rng string) (change.Change, error) {
-	if rng != "-" && (rng != "" || !a.deps.StdinPatch) {
-		return change.Change{}, usage("git ranges are not implemented yet, pipe a patch to stdin or use - as the range")
+// load reads the change the range names, from stdin or from the repository.
+func (a *app) load(rng, root string) (change.Change, source, error) {
+	if rng == "-" || (rng == "" && a.deps.StdinPatch) {
+		if root != "" {
+			return change.Change{}, source{}, usage("--root does not apply to a patch from stdin")
+		}
+		ch, err := a.loadPatch()
+		return ch, source{output.StdinHeader, output.Stdin}, err
 	}
+	repo, err := git.Open(root, a.deps.Dir)
+	if err != nil {
+		return change.Change{}, source{}, gitFailure(err)
+	}
+	r, err := repo.Resolve(rng)
+	if err != nil {
+		return change.Change{}, source{}, gitFailure(err)
+	}
+	loaded, err := repo.Load(r)
+	if err != nil {
+		return change.Change{}, source{}, gitFailure(err)
+	}
+	out := output.Range(r)
+	return change.New(loaded.Files, loaded.Marks), source{out.Header(), out}, nil
+}
+
+// loadPatch reads the patch on stdin.
+func (a *app) loadPatch() (change.Change, error) {
 	data, err := io.ReadAll(io.LimitReader(a.deps.Stdin, maxInput+1))
 	if err != nil {
 		return change.Change{}, &failure{code: output.CodeInput, msg: fmt.Sprintf("read stdin: %v", err)}
@@ -103,7 +140,21 @@ func (a *app) load(rng string) (change.Change, error) {
 	if err != nil {
 		return change.Change{}, &failure{code: output.CodeInput, msg: err.Error()}
 	}
-	return change.New(files), nil
+	return change.New(files, nil), nil
+}
+
+// gitFailure turns an error of the git package into a failure.
+func gitFailure(err error) error {
+	var e *git.Error
+	if !errors.As(err, &e) {
+		return err
+	}
+	codes := map[git.Kind]string{git.KindSyntax: output.CodeUsage, git.KindRepo: output.CodeRepo, git.KindRange: output.CodeRange}
+	code, ok := codes[e.Kind]
+	if !ok {
+		code = output.CodeGit
+	}
+	return &failure{code: code, msg: e.Msg}
 }
 
 // failure is an error that ends a call with exit code 2 and a message in the

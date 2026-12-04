@@ -45,7 +45,7 @@ review is built on two shared modules:
 | `review <cmd> A..B`   | Commit `A`                           | Commit `B`                                    |
 | `review <cmd> A...B`  | Merge base of `A` and `B`            | Commit `B`                                    |
 
-- The default branch is the branch `refs/remotes/origin/HEAD` points to. Without it, `main`, then `master`. If none exists, review exits 2 and asks for an explicit range.
+- The default branch is the branch `refs/remotes/origin/HEAD` points to. Without it, `main`, then `master`, then `origin/main`, then `origin/master`. If none exists, review exits 2 and asks for an explicit range.
 - The working tree includes staged and unstaged changes to tracked files and untracked files that are not ignored.
 - `A...B` is the range of a pull request, as GitHub shows it.
 - An explicit range compares commits only. The working tree is not read.

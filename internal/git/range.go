@@ -1,0 +1,112 @@
+package git
+
+import (
+	"errors"
+	"strings"
+)
+
+// Range is the two sides of a change, as full commit SHAs. WorkingTree is set
+// when the head side is the working tree on top of Head.
+type Range struct {
+	Base        string
+	Head        string
+	WorkingTree bool
+}
+
+// Resolve turns a range argument into SHAs. An empty arg is the merge base of
+// HEAD and the default branch up to the working tree. A..B compares two
+// commits and A...B starts at their merge base.
+func (r Repo) Resolve(arg string) (Range, error) {
+	if arg == "" {
+		head, err := r.commit("HEAD")
+		if err != nil {
+			return Range{}, err
+		}
+		def, err := r.defaultBranch()
+		if err != nil {
+			return Range{}, err
+		}
+		base, err := r.mergeBase(def, head)
+		return Range{Base: base, Head: head, WorkingTree: true}, err
+	}
+	left, right, threeDot, err := splitRange(arg)
+	if err != nil {
+		return Range{}, err
+	}
+	base, err := r.commit(left)
+	if err != nil {
+		return Range{}, err
+	}
+	head, err := r.commit(right)
+	if err != nil {
+		return Range{}, err
+	}
+	if threeDot {
+		base, err = r.mergeBase(base, head)
+	}
+	return Range{Base: base, Head: head}, err
+}
+
+func splitRange(arg string) (left, right string, threeDot bool, err error) {
+	i := strings.Index(arg, "..")
+	if i < 0 {
+		return "", "", false, fail(KindSyntax, "range %q is not A..B or A...B", arg)
+	}
+	left, right = arg[:i], arg[i+2:]
+	if threeDot = strings.HasPrefix(right, "."); threeDot {
+		right = right[1:]
+	}
+	if left == "" || right == "" {
+		return "", "", false, fail(KindSyntax, "range %q needs a ref on both sides", arg)
+	}
+	return left, right, threeDot, nil
+}
+
+// commit resolves ref to the SHA of a commit. A ref that starts with - is a
+// ref, never an option.
+func (r Repo) commit(ref string) (string, error) {
+	out, err := r.run("", "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	var exit *exitError
+	switch {
+	case errors.As(err, &exit) && exit.code == 1:
+		return "", fail(KindRange, "%q is not a commit", ref)
+	case errors.As(err, &exit):
+		return "", fail(KindGit, "%s", exit.msg)
+	case err != nil:
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// defaultBranch is the commit of the branch refs/remotes/origin/HEAD points
+// to, else of main or master, locally or on origin.
+func (r Repo) defaultBranch() (string, error) {
+	if out, err := r.run("", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		sha, err := r.commit(strings.TrimSpace(string(out)))
+		if err == nil || !isKind(err, KindRange) {
+			return sha, err
+		}
+	}
+	for _, ref := range []string{"refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master"} {
+		sha, err := r.commit(ref)
+		if err == nil || !isKind(err, KindRange) {
+			return sha, err
+		}
+	}
+	return "", fail(KindRange, "no default branch: refs/remotes/origin/HEAD, main and master are missing locally and on origin, pass a range such as A..B or A...B")
+}
+
+// mergeBase is the best common ancestor of two commits.
+func (r Repo) mergeBase(a, b string) (string, error) {
+	out, err := r.run("", "merge-base", "--end-of-options", a, b)
+	var exit *exitError
+	switch {
+	case errors.As(err, &exit) && exit.code == 1:
+		return "", fail(KindRange, "%.7s and %.7s have no merge base (unrelated history or a shallow clone), pass a range such as A..B", a, b)
+	case errors.As(err, &exit):
+		return "", fail(KindGit, "%s", exit.msg)
+	case err != nil:
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}

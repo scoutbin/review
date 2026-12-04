@@ -1,6 +1,7 @@
 package change_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -43,12 +44,42 @@ func TestSkipRules(t *testing.T) {
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := change.New([]patch.File{tc.file})
+			c := change.New([]patch.File{tc.file}, nil)
 			if c.Skipped != tc.want {
 				t.Errorf("skipped = %+v, want %+v", c.Skipped, tc.want)
 			}
 			if kept := tc.want.Total() == 0; kept != (len(c.Files) == 1) {
 				t.Errorf("kept files = %d, want kept %v", len(c.Files), kept)
+			}
+		})
+	}
+}
+
+func TestMarksAndBounds(t *testing.T) {
+	many := make([]patch.File, change.MaxFiles+2)
+	for i := range many {
+		many[i] = file(fmt.Sprintf("f%05d.go", i), patch.Modified, added("x"))
+	}
+	testcases := []struct {
+		name  string
+		files []patch.File
+		marks map[string]string
+		want  change.Skipped
+		kept  int
+	}{
+		{"marked paths are skipped for their reason", []patch.File{
+			file("a.go", patch.Modified, added("x")), file("b.go", patch.Modified, added("x")),
+			file("c.go", patch.Modified, added("x")), file("d.go", patch.Modified, added("x")),
+		}, map[string]string{"a.go": change.Generated, "b.go": change.Vendored, "c.go": change.Large}, change.Skipped{Generated: 1, Vendored: 1, Large: 1}, 1},
+		{"a mark of another path changes nothing", []patch.File{file("a.go", patch.Modified, added("x"))}, map[string]string{"b.go": change.Large}, change.Skipped{}, 1},
+		{"a lockfile stays a lockfile", []patch.File{file("go.sum", patch.Modified, added("x"))}, map[string]string{"go.sum": change.Large}, change.Skipped{Lockfile: 1}, 0},
+		{"files past the bound count as large in path order", many, nil, change.Skipped{Large: 2}, change.MaxFiles},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := change.New(tc.files, tc.marks)
+			if c.Skipped != tc.want || len(c.Files) != tc.kept {
+				t.Errorf("skipped %+v with %d files, want %+v with %d", c.Skipped, len(c.Files), tc.want, tc.kept)
 			}
 		})
 	}
@@ -61,7 +92,7 @@ func TestNewCountsAndSorts(t *testing.T) {
 		file("B.go", patch.Added, added("x")),
 		file("a/z.go", patch.Modified, removed("x")),
 		file("go.work.sum", patch.Modified, added("x")),
-	})
+	}, nil)
 	var got []string
 	for _, f := range c.Files {
 		got = append(got, f.Path)
@@ -94,7 +125,7 @@ func TestTests(t *testing.T) {
 			for _, p := range tc.paths {
 				files = append(files, file(p, patch.Modified, added("x")))
 			}
-			if got := change.New(files).Tests(); got != tc.want {
+			if got := change.New(files, nil).Tests(); got != tc.want {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
 		})

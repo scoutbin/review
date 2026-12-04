@@ -23,6 +23,11 @@ type result struct {
 
 func runWith(t testing.TB, stdin io.Reader, piped bool, args ...string) result {
 	t.Helper()
+	return runDeps(t, app.Deps{Stdin: stdin, StdinPatch: piped}, args...)
+}
+
+func runDeps(t testing.TB, deps app.Deps, args ...string) result {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	env := spine.Env{
 		Stdout: &stdout,
@@ -30,7 +35,7 @@ func runWith(t testing.TB, stdin io.Reader, piped bool, args ...string) result {
 		Detect: func(bool, bool) term.Mode { return term.Mode{} },
 	}
 	env.OnUsageError = app.OnUsageError(env)
-	code := app.Run(spine.MustLoad([]byte(manifest)), env, app.Deps{Stdin: stdin, StdinPatch: piped}, args)
+	code := app.Run(spine.MustLoad([]byte(manifest)), env, deps, args)
 	return result{code, stdout.String(), stderr.String()}
 }
 
@@ -92,7 +97,7 @@ func TestExitCodes(t *testing.T) {
 		{"text without a diff", "just a message\n", []string{"diff"}, 1, "review patch from stdin\nno changes\n", ""},
 		{"only skipped files", lockfileOnly, []string{"diff"}, 0, "review patch from stdin\nskipped: 1 lockfile\nno reviewable files\n", ""},
 		{"truncated hunk", "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n", []string{"diff"}, 2, "", "hunk ends early"},
-		{"git range", "", []string{"diff", "main..HEAD"}, 2, "", "git ranges are not implemented yet"},
+		{"root with a patch", "", []string{"diff", "-", "--root", "."}, 2, "", "--root does not apply"},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,9 +119,8 @@ func TestStdinSelection(t *testing.T) {
 		code  int
 	}{
 		{"piped without a range", true, nil, 0},
-		{"terminal without a range", false, nil, 2},
 		{"terminal with - as the range", false, []string{"-"}, 0},
-		{"piped with a git range", true, []string{"HEAD~1"}, 2},
+		{"piped with a range", true, []string{"HEAD~1"}, 2},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {

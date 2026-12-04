@@ -21,12 +21,15 @@ const (
 )
 
 // File is the change of one file. Path is the new path, or the old path of a
-// deleted file. OldPath is set for a rename.
+// deleted file. OldPath is set for a rename. OldOID and NewOID are the object
+// names of the index line, abbreviated unless the patch has full ones.
 type File struct {
 	Path    string
 	OldPath string
 	Status  Status
 	Hunks   []Hunk
+	OldOID  string
+	NewOID  string
 }
 
 // Hunk is one changed region. Context is the text git puts after the second
@@ -174,6 +177,9 @@ func (p *parser) extended(line string) {
 	case strings.HasPrefix(line, "rename to "):
 		f.Status = Renamed
 		f.Path, _ = unquote(line[len("rename to "):])
+	case strings.HasPrefix(line, "index "):
+		names, _, _ := strings.Cut(line[len("index "):], " ")
+		f.OldOID, f.NewOID, _ = strings.Cut(names, "..")
 	case strings.HasPrefix(line, "Binary files "), line == "GIT binary patch":
 		f.Status = Binary
 	}

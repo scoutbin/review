@@ -12,4 +12,4 @@ mode:
   scripts/run.sh
 total: 5 files +10 -3
 tests: changed alongside other files (1 test file, 4 other files)
-symbols, complexity and API changes: not available for a patch, give a git range
+symbols, complexity and API changes: not available

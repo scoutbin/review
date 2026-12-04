@@ -17,6 +17,9 @@ const (
 	CodeUsage    = "usage"
 	CodeInput    = "input"
 	CodeInternal = "internal"
+	CodeRepo     = "repo"
+	CodeRange    = "range"
+	CodeGit      = "git"
 )
 
 // Source says where a change came from.
@@ -27,10 +30,28 @@ type Source struct {
 // Stdin is the source of a patch read from stdin.
 var Stdin = Source{Source: "stdin"}
 
+// Range is the source of a change read from a repository, as full SHAs.
+type Range struct {
+	Base        string `json:"base"`
+	Head        string `json:"head"`
+	WorkingTree bool   `json:"workingTree"`
+}
+
+// Header is the first line of the text output.
+func (r Range) Header() string {
+	base, head := short(r.Base), short(r.Head)
+	if r.WorkingTree {
+		return "review " + base + "..working tree (base " + base + ", head " + head + " + uncommitted)"
+	}
+	return "review " + base + ".." + head
+}
+
+func short(sha string) string { return sha[:min(len(sha), 7)] }
+
 type document struct {
 	Schema  string         `json:"schema"`
 	Command string         `json:"command"`
-	Range   Source         `json:"range"`
+	Range   any            `json:"range"`
 	Skipped change.Skipped `json:"skipped"`
 	Results any            `json:"results"`
 }
@@ -86,7 +107,7 @@ type totals struct {
 var unavailable = []string{"symbols", "complexity", "api"}
 
 // DiffJSON is the document of the diff command.
-func DiffJSON(src Source, c change.Change) []byte {
+func DiffJSON(src any, c change.Change) []byte {
 	r := diffResults{Files: []diffFile{}}
 	for _, f := range c.Files {
 		df := diffFile{Path: f.Path, OldPath: f.OldPath, Status: f.Status, Hunks: []diffHunk{}}
@@ -112,7 +133,7 @@ func DiffJSON(src Source, c change.Change) []byte {
 }
 
 // SummaryJSON is the document of the summary command.
-func SummaryJSON(src Source, c change.Change) []byte {
+func SummaryJSON(src any, c change.Change) []byte {
 	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), Unavailable: unavailable}
 	for _, f := range c.Files {
 		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.Added, f.Removed})

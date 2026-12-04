@@ -18,26 +18,40 @@
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": ["usage", "input", "internal"] },
+            "code": { "enum": ["usage", "input", "repo", "range", "git", "internal"] },
             "message": { "type": "string" }
           }
         }
       }
     },
     "range": {
-      "type": "object",
-      "required": ["source"],
-      "properties": { "source": { "const": "stdin" } }
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["source"],
+          "properties": { "source": { "const": "stdin" } }
+        },
+        {
+          "type": "object",
+          "required": ["base", "head", "workingTree"],
+          "properties": {
+            "base": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
+            "head": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
+            "workingTree": { "type": "boolean" }
+          }
+        }
+      ]
     },
     "skipped": {
       "type": "object",
-      "required": ["lockfile", "generated", "vendored", "binary", "minified"],
+      "required": ["lockfile", "generated", "vendored", "binary", "minified", "large"],
       "properties": {
         "lockfile": { "type": "integer", "minimum": 0 },
         "generated": { "type": "integer", "minimum": 0 },
         "vendored": { "type": "integer", "minimum": 0 },
         "binary": { "type": "integer", "minimum": 0 },
-        "minified": { "type": "integer", "minimum": 0 }
+        "minified": { "type": "integer", "minimum": 0 },
+        "large": { "type": "integer", "minimum": 0 }
       }
     },
     "status": { "enum": ["added", "deleted", "modified", "renamed", "mode"] },
