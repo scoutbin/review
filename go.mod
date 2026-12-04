@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/scoutbin/spine v0.0.0-20261128133305-753664837602
-	github.com/scoutbin/syntax v0.0.0-20261204135408-e6fb28b994c9
+	github.com/scoutbin/syntax v0.0.0-20261204161937-2155a1af1932
 )
 
 require (
