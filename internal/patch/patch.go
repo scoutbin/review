@@ -1,0 +1,240 @@
+// Package patch parses unified diffs, as git diff and diff -u write them.
+package patch
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Status is what happened to a file.
+type Status string
+
+const (
+	Added    Status = "added"
+	Deleted  Status = "deleted"
+	Modified Status = "modified"
+	Renamed  Status = "renamed"
+	ModeOnly Status = "mode"
+	Binary   Status = "binary"
+)
+
+// File is the change of one file. Path is the new path, or the old path of a
+// deleted file. OldPath is set for a rename.
+type File struct {
+	Path    string
+	OldPath string
+	Status  Status
+	Hunks   []Hunk
+}
+
+// Hunk is one changed region. Context is the text git puts after the second
+// @@, usually the enclosing function. Lines holds the changed lines only.
+type Hunk struct {
+	OldStart int
+	NewStart int
+	Context  string
+	Lines    []Line
+}
+
+// Line is an added or removed line. Num is its line number in the new file for
+// an added line and in the old file for a removed one.
+type Line struct {
+	Added bool
+	Num   int
+	Text  string
+}
+
+var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$`)
+
+const devNull = "/dev/null"
+
+type parser struct {
+	rest string
+	line int
+
+	files []File
+	cur   *File
+	// git is set for a file that began with a diff --git line.
+	git bool
+	// inHeader is true from a file's first line until its --- line or first hunk.
+	inHeader bool
+}
+
+// Parse reads a unified diff. Text outside the files, such as a commit message,
+// is ignored. A hunk that ends early or has a line of no known kind is an
+// error.
+func Parse(patch string) ([]File, error) {
+	p := &parser{rest: patch}
+	for {
+		line, ok := p.next()
+		if !ok {
+			break
+		}
+		if err := p.top(line); err != nil {
+			return nil, err
+		}
+	}
+	p.flush()
+	return p.files, nil
+}
+
+func (p *parser) next() (string, bool) {
+	if p.rest == "" {
+		return "", false
+	}
+	line, rest, _ := strings.Cut(p.rest, "\n")
+	p.rest = rest
+	p.line++
+	return strings.TrimSuffix(line, "\r"), true
+}
+
+func (p *parser) peek() string {
+	line, _, _ := strings.Cut(p.rest, "\n")
+	return strings.TrimSuffix(line, "\r")
+}
+
+func (p *parser) flush() {
+	if p.cur == nil {
+		return
+	}
+	if p.git && p.cur.Status == Modified && len(p.cur.Hunks) == 0 {
+		p.cur.Status = ModeOnly
+	}
+	if p.cur.OldPath == p.cur.Path {
+		p.cur.OldPath = ""
+	}
+	p.files = append(p.files, *p.cur)
+	p.cur = nil
+}
+
+func (p *parser) begin(git bool) {
+	p.flush()
+	p.cur = &File{Status: Modified}
+	p.git = git
+	p.inHeader = true
+}
+
+func (p *parser) top(line string) error {
+	switch {
+	case strings.HasPrefix(line, "diff --git "):
+		p.begin(true)
+		p.cur.OldPath, p.cur.Path = splitGitHeader(line[len("diff --git "):])
+	case strings.HasPrefix(line, "--- ") && strings.HasPrefix(p.peek(), "+++ "):
+		if p.cur == nil || !p.git || !p.inHeader {
+			p.begin(false)
+		}
+		next, _ := p.next()
+		p.setPaths(markerPath(line[4:], "a/", p.git), markerPath(next[4:], "b/", p.git))
+		p.inHeader = false
+	case strings.HasPrefix(line, "@@"):
+		return p.hunk(line)
+	case p.git && p.inHeader:
+		p.extended(line)
+	case p.cur == nil || !p.git:
+		if oldPath, newPath, ok := plainBinary(line); ok {
+			p.begin(false)
+			p.cur.Status = Binary
+			p.cur.OldPath, p.cur.Path = oldPath, newPath
+		}
+	}
+	return nil
+}
+
+func (p *parser) setPaths(oldPath, newPath string) {
+	f := p.cur
+	switch {
+	case oldPath == devNull:
+		f.Path, f.OldPath = newPath, ""
+		f.Status = Added
+	case newPath == devNull:
+		f.Path, f.OldPath = oldPath, ""
+		f.Status = Deleted
+	case p.git:
+		f.Path, f.OldPath = newPath, oldPath
+	default:
+		f.Path, f.OldPath = newPath, ""
+	}
+	if f.OldPath == f.Path {
+		f.OldPath = ""
+	}
+}
+
+func (p *parser) extended(line string) {
+	f := p.cur
+	switch {
+	case strings.HasPrefix(line, "new file mode "):
+		f.Status, f.OldPath = Added, ""
+	case strings.HasPrefix(line, "deleted file mode "):
+		f.Status, f.OldPath = Deleted, ""
+	case strings.HasPrefix(line, "rename from "):
+		f.Status = Renamed
+		f.OldPath, _ = unquote(line[len("rename from "):])
+	case strings.HasPrefix(line, "rename to "):
+		f.Status = Renamed
+		f.Path, _ = unquote(line[len("rename to "):])
+	case strings.HasPrefix(line, "Binary files "), line == "GIT binary patch":
+		f.Status = Binary
+	}
+}
+
+func (p *parser) hunk(line string) error {
+	if p.cur == nil {
+		return fmt.Errorf("line %d: hunk outside a file", p.line)
+	}
+	m := hunkHeader.FindStringSubmatch(line)
+	if m == nil {
+		return fmt.Errorf("line %d: bad hunk header", p.line)
+	}
+	p.inHeader = false
+	h := Hunk{OldStart: atoi(m[1]), NewStart: atoi(m[3]), Context: m[5]}
+	oldLeft, newLeft := count(m[2]), count(m[4])
+	oldNum, newNum := h.OldStart, h.NewStart
+	for oldLeft > 0 || newLeft > 0 {
+		l, ok := p.next()
+		if !ok {
+			return fmt.Errorf("line %d: hunk ends early", p.line)
+		}
+		kind := byte(' ')
+		if l != "" {
+			kind = l[0]
+		}
+		switch {
+		case kind == ' ' && oldLeft > 0 && newLeft > 0:
+			oldLeft--
+			newLeft--
+			oldNum++
+			newNum++
+		case kind == '-' && oldLeft > 0:
+			h.Lines = append(h.Lines, Line{Num: oldNum, Text: l[1:]})
+			oldLeft--
+			oldNum++
+		case kind == '+' && newLeft > 0:
+			h.Lines = append(h.Lines, Line{Added: true, Num: newNum, Text: l[1:]})
+			newLeft--
+			newNum++
+		case kind == '\\':
+		default:
+			return fmt.Errorf("line %d: unexpected line in hunk", p.line)
+		}
+	}
+	if strings.HasPrefix(p.peek(), `\`) {
+		p.next()
+	}
+	p.cur.Hunks = append(p.cur.Hunks, h)
+	return nil
+}
+
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
+}
+
+// count is the line count of a hunk header, which is 1 when omitted.
+func count(s string) int {
+	if s == "" {
+		return 1
+	}
+	return atoi(s)
+}

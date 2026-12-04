@@ -1,0 +1,15 @@
+review patch from stdin
+skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary
+modified:
+  internal/auth/session.go +7 -1
+added:
+  internal/auth/session_test.go +3 -0
+deleted:
+  legacy/cache.go +0 -2
+renamed:
+  docs/old.md -> docs/guide.md
+mode:
+  scripts/run.sh
+total: 5 files +10 -3
+tests: changed alongside other files (1 test file, 4 other files)
+symbols, complexity and API changes: not available for a patch, give a git range

@@ -1,0 +1,15 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: scoutbin/spine/.github/workflows/go-ci.yml@90ba8e16a0856803ecc07130131bd25cfaace39b # v0.0.0-20261127214254-90ba8e16a085
+  format:
+    permissions:
+      contents: read
+    uses: scoutbin/spine/.github/workflows/node-ci.yml@90ba8e16a0856803ecc07130131bd25cfaace39b # v0.0.0-20261127214254-90ba8e16a085

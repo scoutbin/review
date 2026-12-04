@@ -1,0 +1,11 @@
+{
+  "name": "review",
+  "repo": "scoutbin/review",
+  "summary": "Deterministic facts about a change for reviewers",
+  "license": "Apache-2.0",
+  "channels": {
+    "homebrew": { "tap": "scoutbin/homebrew-tap" },
+    "npm": { "package": "@scoutbin/review" },
+    "action": true
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scoutbin.dev/schema/review-1.schema.json",
+  "title": "review/1",
+  "description": "The JSON document review --json writes to stdout: one per call, or the error document on exit 2.",
+  "oneOf": [
+    { "$ref": "#/$defs/errorDocument" },
+    { "$ref": "#/$defs/diffDocument" },
+    { "$ref": "#/$defs/summaryDocument" }
+  ],
+  "$defs": {
+    "errorDocument": {
+      "type": "object",
+      "required": ["schema", "error"],
+      "properties": {
+        "schema": { "const": "review/1" },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "enum": ["usage", "input", "internal"] },
+            "message": { "type": "string" }
+          }
+        }
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": ["source"],
+      "properties": { "source": { "const": "stdin" } }
+    },
+    "skipped": {
+      "type": "object",
+      "required": ["lockfile", "generated", "vendored", "binary", "minified"],
+      "properties": {
+        "lockfile": { "type": "integer", "minimum": 0 },
+        "generated": { "type": "integer", "minimum": 0 },
+        "vendored": { "type": "integer", "minimum": 0 },
+        "binary": { "type": "integer", "minimum": 0 },
+        "minified": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "status": { "enum": ["added", "deleted", "modified", "renamed", "mode"] },
+    "diffDocument": {
+      "type": "object",
+      "required": ["schema", "command", "range", "skipped", "results"],
+      "properties": {
+        "schema": { "const": "review/1" },
+        "command": { "const": "diff" },
+        "range": { "$ref": "#/$defs/range" },
+        "skipped": { "$ref": "#/$defs/skipped" },
+        "results": {
+          "type": "object",
+          "required": ["files"],
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "status", "hunks"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "oldPath": { "type": "string" },
+                  "status": { "$ref": "#/$defs/status" },
+                  "removed": { "type": "integer", "minimum": 1 },
+                  "hunks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["oldStart", "newStart", "context", "lines"],
+                      "properties": {
+                        "oldStart": { "type": "integer" },
+                        "newStart": { "type": "integer" },
+                        "context": { "type": "string" },
+                        "lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["kind", "line", "text"],
+                            "properties": {
+                              "kind": { "enum": ["added", "removed"] },
+                              "line": { "type": "integer" },
+                              "text": { "type": "string" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "summaryDocument": {
+      "type": "object",
+      "required": ["schema", "command", "range", "skipped", "results"],
+      "properties": {
+        "schema": { "const": "review/1" },
+        "command": { "const": "summary" },
+        "range": { "$ref": "#/$defs/range" },
+        "skipped": { "$ref": "#/$defs/skipped" },
+        "results": {
+          "type": "object",
+          "required": ["files", "totals", "tests", "unavailable"],
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "status", "added", "removed"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "oldPath": { "type": "string" },
+                  "status": { "$ref": "#/$defs/status" },
+                  "added": { "type": "integer", "minimum": 0 },
+                  "removed": { "type": "integer", "minimum": 0 }
+                }
+              }
+            },
+            "totals": {
+              "type": "object",
+              "required": ["files", "added", "removed"],
+              "properties": {
+                "files": { "type": "integer", "minimum": 0 },
+                "added": { "type": "integer", "minimum": 0 },
+                "removed": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "tests": {
+              "type": "object",
+              "required": ["testFiles", "otherFiles", "alongside"],
+              "properties": {
+                "testFiles": { "type": "integer", "minimum": 0 },
+                "otherFiles": { "type": "integer", "minimum": 0 },
+                "alongside": { "type": "boolean" }
+              }
+            },
+            "unavailable": { "type": "array", "items": { "enum": ["symbols", "complexity", "api"] } }
+          }
+        }
+      }
+    }
+  }
+}
