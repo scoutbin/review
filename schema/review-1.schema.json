@@ -244,7 +244,14 @@
         "skippedFiles": { "$ref": "#/$defs/skippedFiles" },
         "results": {
           "type": "object",
-          "required": ["files", "totals", "tests", "lookAt", "unavailable"],
+          "required": [
+            "files",
+            "totals",
+            "tests",
+            "lookAt",
+            "sensitive",
+            "unavailable"
+          ],
           "properties": {
             "files": {
               "type": "array",
@@ -289,7 +296,7 @@
             },
             "lookAt": {
               "type": "array",
-              "description": "What a reviewer looks at first, ranked: exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out.",
+              "description": "What a reviewer looks at first, ranked: untracked files, sensitive files, exported symbols removed, changed and added, packages with changed code and no changed test, then for a range the unparsed files with the most changed lines, or for a patch the functions and files with the most. Not capped. Files deleted as a whole are left out, except sensitive ones.",
               "items": {
                 "type": "object",
                 "required": ["fact", "path", "detail"],
@@ -304,7 +311,8 @@
                       "unparsed",
                       "large-function",
                       "large-file",
-                      "untracked"
+                      "untracked",
+                      "sensitive"
                     ]
                   },
                   "path": {
@@ -314,6 +322,45 @@
                   "line": { "type": "integer" },
                   "symbol": { "type": "string" },
                   "detail": { "type": "string" }
+                }
+              }
+            },
+            "sensitive": {
+              "type": "array",
+              "description": "The files named by what they are, from their path or mode alone, in path order. Skipped, deleted and renamed files are included, and so are files past the file limit. A file is matched on its new path and, for a rename, its old path. Each has a lookAt entry with the fact sensitive.",
+              "items": {
+                "type": "object",
+                "required": ["path", "status", "kinds"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "oldPath": { "type": "string" },
+                  "status": {
+                    "enum": [
+                      "added",
+                      "deleted",
+                      "modified",
+                      "renamed",
+                      "mode",
+                      "binary"
+                    ],
+                    "description": "As in the files, plus binary for a binary file, whose side of the change is not told."
+                  },
+                  "kinds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Every kind the file matches, in the order of the enum.",
+                    "items": {
+                      "enum": [
+                        "dependency",
+                        "ci",
+                        "build",
+                        "governance",
+                        "mode",
+                        "symlink",
+                        "submodule"
+                      ]
+                    }
+                  }
                 }
               }
             },

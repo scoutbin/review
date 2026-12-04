@@ -2,10 +2,13 @@ review patch from stdin
 5 files, +10 -3, skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary
 deleted: 1 file, 2 lines removed
 look at:
+  go.sum                         dependency file, modified
+  scripts/run.sh                 mode 100644 -> 100755
   scripts/                       code changed, no test changed
   internal/auth/session.go       func (s *Store) NewSession(user string) (*Session, error) {  5 lines changed
   internal/auth/session.go       func parseToken(raw string) (string, bool) {                 3 lines changed
   internal/auth/session_test.go  3 lines changed
 tests: 1 test file changed alongside 4 other files
+sensitive: 2 files (1 dependency, 1 mode)
 note: symbols, API and complexity need a git range
 next: review diff for the changed lines

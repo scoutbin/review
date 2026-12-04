@@ -142,6 +142,7 @@ look at:
   gen/keep.txt  2 lines changed, not parsed
 api: no changes
 tests: no test file changed (4 other files)
+sensitive: none
 complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
@@ -167,6 +168,7 @@ look at:
   gen/keep.txt  2 lines changed, not parsed
 api: no changes
 tests: no test file changed (3 other files)
+sensitive: none
 complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
 next: review diff for the changed lines
@@ -185,12 +187,14 @@ complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max
 look at:
   empty.txt     untracked, not in git
   u.txt         untracked, not in git
+  go.sum        dependency file, modified
   a.go          function B  exported, added
   ./            code changed, no test changed
   gen/keep.txt  2 lines changed, not parsed
   u.txt         2 lines changed, not parsed
 api: 1 added, 0 removed, 0 signature changed
 tests: no test file changed (7 other files)
+sensitive: 1 file (1 dependency)
 complexity: 1 function changed, cyclomatic +1 -0, max nesting 0
 unparsed: 2 files, shown as plain hunks in diff
 next: review diff for the changed lines

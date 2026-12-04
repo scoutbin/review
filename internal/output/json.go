@@ -140,13 +140,14 @@ type diffLine struct {
 type summaryResults struct {
 	Files []summaryFile `json:"files"`
 	// Symbols and API are absent for a patch, which has no sources.
-	Symbols     *symbolSummary `json:"symbols,omitempty"`
-	API         *[]apiChange   `json:"api,omitempty"`
-	Complexity  *complexityDoc `json:"complexity,omitempty"`
-	Totals      totals         `json:"totals"`
-	Tests       change.Tests   `json:"tests"`
-	LookAt      []lookAt       `json:"lookAt"`
-	Unavailable []string       `json:"unavailable"`
+	Symbols     *symbolSummary  `json:"symbols,omitempty"`
+	API         *[]apiChange    `json:"api,omitempty"`
+	Complexity  *complexityDoc  `json:"complexity,omitempty"`
+	Totals      totals          `json:"totals"`
+	Tests       change.Tests    `json:"tests"`
+	LookAt      []lookAt        `json:"lookAt"`
+	Sensitive   []sensitiveFile `json:"sensitive"`
+	Unavailable []string        `json:"unavailable"`
 }
 
 type lookAt struct {
@@ -155,6 +156,13 @@ type lookAt struct {
 	Line   int        `json:"line,omitempty"`
 	Symbol string     `json:"symbol,omitempty"`
 	Detail string     `json:"detail"`
+}
+
+type sensitiveFile struct {
+	Path    string        `json:"path"`
+	OldPath string        `json:"oldPath,omitempty"`
+	Status  patch.Status  `json:"status"`
+	Kinds   []change.Kind `json:"kinds"`
 }
 
 type symbolSummary struct {
@@ -282,7 +290,7 @@ func jsonLines(lines []patch.Line) []diffLine {
 
 // SummaryJSON is the document of the summary command.
 func SummaryJSON(src any, c change.Change) []byte {
-	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), LookAt: []lookAt{}, Unavailable: patchUnavailable}
+	r := summaryResults{Files: []summaryFile{}, Tests: c.Tests(), LookAt: []lookAt{}, Sensitive: []sensitiveFile{}, Unavailable: patchUnavailable}
 	facts := brief.Patch(c)
 	if c.Analyzed {
 		r.Unavailable = rangeUnavailable
@@ -291,6 +299,9 @@ func SummaryJSON(src any, c change.Change) []byte {
 	}
 	for _, f := range facts {
 		r.LookAt = append(r.LookAt, lookAt{f.Kind, f.Path, f.Line, f.Symbol, f.Detail})
+	}
+	for _, s := range c.Sensitive {
+		r.Sensitive = append(r.Sensitive, sensitiveFile{s.Path, s.OldPath, s.Status, s.Kinds})
 	}
 	for _, f := range c.Files {
 		r.Files = append(r.Files, summaryFile{f.Path, f.OldPath, f.Status, f.OldMode, f.NewMode, f.Added, f.Removed})

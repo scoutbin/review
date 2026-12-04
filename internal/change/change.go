@@ -69,13 +69,15 @@ type SkippedFile struct {
 }
 
 // Change is what is left of a patch. Files are in path order. SkippedFiles
-// lists each file counted in Skipped, in path order. Analyzed is set when the
-// files were read on both sides, and Unparsed counts the files that could not
-// be grouped by symbol.
+// lists each file counted in Skipped, in path order. Sensitive lists the files
+// of every kind of sensitive file, shown or not, in path order. Analyzed is
+// set when the files were read on both sides, and Unparsed counts the files
+// that could not be grouped by symbol.
 type Change struct {
 	Files        []File
 	Skipped      Skipped
 	SkippedFiles []SkippedFile
+	Sensitive    []SensitiveFile
 	Analyzed     bool
 	Unparsed     int
 }
@@ -100,12 +102,16 @@ var (
 // New drops the skipped files of a patch and counts them. marks names a skip
 // reason for a path that the patch alone does not tell, such as an attribute
 // or the size of a file. Files after the first MaxFiles, in path order, count
-// as large.
+// as large. Every file is checked for sensitive kinds, whatever its skip
+// reason or place.
 func New(files []patch.File, marks map[string]string) Change {
 	files = slices.Clone(files)
 	slices.SortStableFunc(files, func(a, b patch.File) int { return cmp.Compare(a.Path, b.Path) })
 	var c Change
 	for i, f := range files {
+		if s, ok := sensitive(f); ok {
+			c.Sensitive = append(c.Sensitive, s)
+		}
 		reason := Large
 		if i < MaxFiles {
 			reason = skip(f, marks[f.Path])

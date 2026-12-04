@@ -20,11 +20,12 @@ const (
 	Binary   Status = "binary"
 )
 
-// Modes of a file that are not a regular file: a script that runs and a link
-// that points elsewhere.
+// Modes of a file that are not a regular file: a script that runs, a link that
+// points elsewhere and a submodule.
 const (
-	ExecMode = "100755"
-	LinkMode = "120000"
+	ExecMode    = "100755"
+	LinkMode    = "120000"
+	GitlinkMode = "160000"
 )
 
 // File is the change of one file. Path is the new path, or the old path of a

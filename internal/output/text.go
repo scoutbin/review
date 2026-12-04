@@ -187,7 +187,7 @@ const maxLookAt = 10
 // and API change.
 func SummaryText(header string, c change.Change, all bool) string {
 	var b strings.Builder
-	if !intro(&b, header, c, all) {
+	if len(c.Sensitive) == 0 && !intro(&b, header, c, all) {
 		return b.String()
 	}
 	b.Reset()
@@ -210,6 +210,7 @@ func SummaryText(header string, c change.Change, all bool) string {
 		b.WriteString(apiLine(c) + "\n")
 	}
 	b.WriteString(testsLine(c.Tests()) + "\n")
+	b.WriteString(sensitiveLine(c.Sensitive) + "\n")
 	if c.Analyzed {
 		b.WriteString(complexityLine(c.Complexity()) + "\n")
 		if c.Unparsed > 0 {
@@ -305,6 +306,27 @@ func apiLine(c change.Change) string {
 		return "api: no changes"
 	}
 	return "api: " + strconv.Itoa(added) + " added, " + strconv.Itoa(removed) + " removed, " + strconv.Itoa(changed) + " signature changed"
+}
+
+// sensitiveLine counts the sensitive files and, per kind, how many have it. A
+// file of two kinds is in both counts.
+func sensitiveLine(files []change.SensitiveFile) string {
+	if len(files) == 0 {
+		return "sensitive: none"
+	}
+	var parts []string
+	for _, k := range change.Kinds {
+		n := 0
+		for _, f := range files {
+			if slices.Contains(f.Kinds, k) {
+				n++
+			}
+		}
+		if n > 0 {
+			parts = append(parts, strconv.Itoa(n)+" "+string(k))
+		}
+	}
+	return "sensitive: " + count(len(files), "file") + " (" + strings.Join(parts, ", ") + ")"
 }
 
 func complexityLine(t change.ComplexityTotals) string {

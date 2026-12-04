@@ -23,6 +23,7 @@ type Kind string
 // Kinds of fact, from the one a reviewer reads first.
 const (
 	Untracked     Kind = "untracked"
+	Sensitive     Kind = "sensitive"
 	APIRemoved    Kind = "api-removed"
 	APIChanged    Kind = "api-changed"
 	APIAdded      Kind = "api-added"
@@ -34,7 +35,7 @@ const (
 )
 
 var rank = map[Kind]int{
-	Untracked: 5, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
+	Untracked: 5, Sensitive: 6, APIRemoved: 10, APIChanged: 20, APIAdded: 30,
 	Untested: 50, Unparsed: 60, LargeFunction: 70, LargeFile: 80,
 }
 
@@ -76,9 +77,14 @@ type Fact struct {
 }
 
 // Range returns the ranked facts of a change read from a repository. Files
-// deleted as a whole are left out, as they count in aggregate.
+// deleted as a whole are left out, as they count in aggregate. A sensitive
+// file is listed once, as sensitive, not again as unparsed.
 func Range(c change.Change) []Fact {
 	var facts []Fact
+	isSensitive := map[string]bool{}
+	for _, s := range c.Sensitive {
+		isSensitive[s.Path] = true
+	}
 	for _, f := range c.Files {
 		if f.Status == patch.Deleted {
 			continue
@@ -94,12 +100,13 @@ func Range(c change.Change) []Fact {
 				facts = append(facts, fact)
 			}
 		}
-		if c.Analyzed && !f.Parsed && f.Added+f.Removed > 0 {
+		if c.Analyzed && !f.Parsed && f.Added+f.Removed > 0 && !isSensitive[f.Path] {
 			facts = append(facts, Fact{Kind: Unparsed, Path: f.Path, Size: f.Added + f.Removed,
 				Detail: lines(f.Added+f.Removed) + " changed, not parsed"})
 		}
 	}
 	facts = append(facts, untested(c)...)
+	facts = append(facts, sensitive(c)...)
 	return sorted(facts)
 }
 
@@ -108,7 +115,7 @@ func Range(c change.Change) []Fact {
 // most changed lines, and the files with the most. A file that already shows
 // through one of those functions is not listed again.
 func Patch(c change.Change) []Fact {
-	facts := untested(c)
+	facts := append(untested(c), sensitive(c)...)
 	var files, funcs []Fact
 	type key struct{ path, fn string }
 	sizes := map[key]int{}
@@ -142,6 +149,50 @@ func Patch(c change.Change) []Fact {
 	facts = append(facts, files[:min(len(files), maxLargest)]...)
 	facts = append(facts, funcs...)
 	return sorted(facts)
+}
+
+// sensitive lists the files of c that are sensitive, deleted ones included.
+func sensitive(c change.Change) []Fact {
+	var facts []Fact
+	for _, s := range c.Sensitive {
+		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, Detail: sensitiveDetail(s)})
+	}
+	return facts
+}
+
+// sensitiveDetail is one clause for each kind of a file, then what happened to
+// it. A change of mode alone has no status to add. A link and a submodule
+// report changed and removed where other files report modified and deleted.
+func sensitiveDetail(s change.SensitiveFile) string {
+	var parts []string
+	status := string(s.Status)
+	if s.Status == patch.Binary {
+		status = string(patch.Modified)
+	}
+	for _, k := range s.Kinds {
+		switch k {
+		case change.Mode:
+			if s.OldMode == "" {
+				parts = append(parts, "executable")
+			} else {
+				parts = append(parts, "mode "+s.OldMode+" -> "+s.NewMode)
+			}
+		case change.Symlink, change.Submodule:
+			parts = append(parts, string(k))
+			switch s.Status {
+			case patch.Modified:
+				status = "changed"
+			case patch.Deleted:
+				status = "removed"
+			}
+		default:
+			parts = append(parts, string(k)+" file")
+		}
+	}
+	if s.Status != patch.ModeOnly {
+		parts = append(parts, status)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func apiFact(a change.API) Fact {

@@ -35,6 +35,7 @@ review is built on two shared modules:
 - **Changed symbol:** a symbol that is added, removed or modified between base and head. A symbol is modified when any line of its range changed.
 - **Function:** a function or method. Complexity is measured per function (section 7).
 - **Skipped file:** a file review counts but does not analyse (section 4).
+- **Sensitive file:** a file named by what it is, such as a manifest, a workflow or an executable script, which a reviewer reads whatever its content (section 4).
 - **Fact:** a statement derived from the two sides alone. Same input, same fact.
 
 ## 3. Range
@@ -75,7 +76,7 @@ git diff main...HEAD | review summary
 - The output depends on the input alone. review does not read the repository, so it works on a patch from anywhere.
 - A patch holds only changed lines and some context, not whole files. Of the context, only the line nearest each side of a run is kept, so the output matches that of a git range for the same change. Changes are grouped by the function name git puts in each hunk header, not by parsed symbols. Complexity and API changes are not available, and the output says so.
 - What a patch reduces to:
-  - Skipped files (section 4) are dropped and counted.
+  - Skipped files (section 4) are dropped and counted. They still count as sensitive files when their path or mode says so.
   - `index` lines are dropped, and so are all context lines but the one next to each run. File mode lines are kept as the modes of the file (section 5).
   - Pure renames and mode changes become one line each.
   - A deleted file becomes one line with its removed line count. Its body is not shown.
@@ -92,7 +93,7 @@ git diff main...HEAD | review summary
 - A renamed file keeps its symbols: base and head are matched under the old and the new path.
 - A file that does not parse, has no symbols or is in a language without a grammar falls back to plain hunks in `diff`. A file with syntax errors is `partial`: symbols outside the broken region are used.
 
-**Skipped files.** These are counted and listed, and never shown:
+**Skipped files.** These are counted and listed, and their lines are never shown. A skipped file that is a sensitive file (below) still has its sensitive file fact:
 
 - Lockfiles, such as `go.sum`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock` and `poetry.lock`.
 - Generated files: a line matching `Code generated ... DO NOT EDIT.` added within the first 5 lines of a new file, or replacing such a line in an existing file, or a path with the `linguist-generated` attribute. Adding the marker to existing code does not hide it.
@@ -104,6 +105,22 @@ git diff main...HEAD | review summary
 A file whose new mode is executable (`100755`) or a symlink (`120000`) is never skipped as a lockfile, vendored, generated or minified. Binary and large still apply.
 
 Attributes are read from the base commit, so the change under review cannot mark its own paths. For `unstaged`, whose base side is the index, they are read from `HEAD`. This holds for the attributes that make git treat text as binary too. Without a base commit no attribute applies.
+
+**Sensitive files.** A file is sensitive when its path or mode says what it is. The facts need only paths and modes, so a patch on stdin gives the same facts as a git range. They are always on, and every file counts, whatever the skip reason and the 5,000 file limit. A file is matched on its new path, and for a rename on its old path too, so a file renamed away from a sensitive path still has the fact. A deleted file is matched on the path it had. Matching is case-insensitive.
+
+review names a kind after what the file is, and does not judge the change. A file has one fact with every kind it matches, in the order of this table:
+
+| Kind         | Matches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dependency` | At any depth: `go.mod`, `go.sum`, `go.work.sum`, `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`, `requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`, `pdm.lock`, `Pipfile`, `Pipfile.lock`, `Cargo.toml`, `Cargo.lock`, `Gemfile`, `Gemfile.lock`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `gradle.lockfile`, `*.csproj`, `packages.lock.json`, `Directory.Packages.props`, `composer.json`, `composer.lock` |
+| `ci`         | At any depth: `action.yml`, `action.yaml`, `.gitlab-ci.yml`, `azure-pipelines.yml`, `Jenkinsfile`. From the root: `.github/workflows/`, `.github/actions/`, `.circleci/`, `.buildkite/`                                                                                                                                                                                                                                                                                                              |
+| `build`      | At any depth: `Makefile`, `GNUmakefile`, `Dockerfile*`, `*.dockerfile`, `docker-compose*.yml`, `docker-compose*.yaml`, `build.rs`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pypirc`, `pip.conf`, `.cargo/config`, `.cargo/config.toml`, `nuget.config`, `go.work`. From the root: `.goreleaser.yml`, `.goreleaser.yaml`, `install.sh`, `install.ps1`, `setup.py`                                                                                                                                        |
+| `governance` | At any depth: `.gitattributes`, `.gitmodules`, `AGENTS.md`, `CLAUDE.md`. From the root: `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`, `.github/dependabot.yml`, `.github/dependabot.yaml`, `renovate.json`, `renovate.json5`, `.github/renovate.json`, `.github/renovate.json5`, `SECURITY.md`, `.github/SECURITY.md`, `docs/SECURITY.md`, `.github/copilot-instructions.md`, `.claude/`, `.cursor/rules/`, `LICENSE*`                                                                      |
+| `mode`       | A file that became executable or is added executable, or whose mode changed between regular modes                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `symlink`    | A symlink added, changed or removed, which is mode `120000` on either side                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `submodule`  | A submodule added, changed or removed, which is mode `160000` on either side                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+"At any depth" matches the base name, so a manifest under `vendor/` or in a nested package counts, and so does a `Dockerfile` in a subdirectory. A name with a slash, such as `.cargo/config`, matches the end of the path. "From the root" matches the path from the repository root, and a trailing slash takes everything under that directory, so `docs/.github/workflows/ci.yml` and `src/CODEOWNERS` do not match. `*` stops at a slash. A symlink or a submodule has no `mode` kind, only the kind of its type.
 
 Each skipped file is listed with its path, its reason and its added and removed line counts, so a reader sees what was left out. A file without read lines, such as a binary file or a large file that was not read, shows no line counts.
 
@@ -144,20 +161,23 @@ The brief is short whatever the size of the change. It holds counts, a ranked li
 review <header>
 14 files, 23 symbols changed (5 added, 2 removed, 16 modified), skipped: 1 lockfile
 look at:
+  go.mod                    dependency file, modified
   internal/auth/session.go  method Store.NewSession  exported signature changed
   internal/api/handler.go   function Delete          exported, removed
   internal/auth/            code changed, no test changed
 api: 2 added, 1 removed, 1 signature changed
 tests: 3 test files changed alongside 11 other files
+sensitive: 1 file (1 dependency)
 complexity: 6 functions changed, cyclomatic +9 -2, max nesting 5
 next: review diff for the changed lines
 ```
 
 - **Counts:** files, and for a range the symbols changed by status. Files deleted as a whole count in one line, `deleted: N files, M lines removed`, and not in the list.
-- **Look at:** the facts a reviewer reads first, ranked by kind, then by path, then by line: exported symbols removed, exported symbols whose signature changed, functions at or over `max` complexity, exported symbols added, functions at or over `warn` complexity, then directories with changed code and no changed test, then the unparsed files with the most changed lines, then the largest functions and files, then the complexity facts of test files. Complexity facts rank among the API facts: those at or over `max` after the signature changes and before the added symbols, the others after the added symbols (section 7). The list shows 10 facts and ends with `+N more, use --all` when there are more. Files deleted as a whole add no facts.
+- **Look at:** the facts a reviewer reads first, ranked by kind, then by path, then by line: untracked files, then sensitive files, then exported symbols removed, exported symbols whose signature changed, functions at or over `max` complexity, exported symbols added, functions at or over `warn` complexity, then directories with changed code and no changed test, then the unparsed files with the most changed lines, then the largest functions and files, then the complexity facts of test files. Complexity facts rank among the API facts: those at or over `max` after the signature changes and before the added symbols, the others after the added symbols (section 7). The list shows 10 facts and ends with `+N more, use --all` when there are more. Files deleted as a whole add no facts, except sensitive ones. A sensitive file in a range is not listed again as unparsed.
 - **Directories without a test:** a directory is a package. A package is tested when a changed test file is in it, or below a test directory whose path from that directory ends the package path, as `test/app/x_test.go` covers `internal/app`. A changed test file that is not deleted also covers a directory it imports, from the imports of its head side: a Go import path equal to the directory or ending in `/` and the directory; a relative TypeScript or JavaScript import (`./`, `../`) resolved against the test file's directory, which covers the directory it names and the directory of the file it names, so `../src` and `../src/index` both cover `src`; a Python dotted import `a.b.c`, which covers a directory ending in `a/b/c` or `a/b`, and a relative one, resolved like a TypeScript import. Other languages are covered by path only, and so is a patch on stdin, which has no sources. A file is a test file by its name or directory pattern for the language (`*_test.go`, `*.test.ts`, `test_*.py`, `tests/`, `src/test/` and similar). Only files with a grammar count as code. A directory with an `example` or `examples` segment is not listed.
 - **API changes:** counts of public symbols that were added, removed or changed signature. A symbol is public when syntax reports it exported and none of these hold: the file is Bash; the first segment of its path is `scripts` or `script`; the file is Go and a directory in its path is `internal`; its container names exactly one type-like symbol (class, interface, type, enum or module) of the same file on the same side, and that symbol is not exported. Go methods carry their receiver type as container, with the pointer and type parameters removed. A symbol that becomes or stops being public counts as a change. Two signatures are equal when they match after dropping whitespace that does not separate two word characters and dropping a comma before a closing `)`, `]`, `}` or `>`, so a reflow is not a change. The output shows the signatures as written. The `exported` field of a symbol stays as syntax reports it.
 - **Tests:** whether test files changed alongside other files, with the test files deleted as a whole counted apart, as in `tests: 8 test files changed, 53 deleted, alongside 60 other files`. The `, N deleted` part is left out when no test file is deleted. Only test files with a grammar count as test files: a fixture or log in a test directory is in neither count. In JSON, `testFiles` includes the deleted ones and `deleted` says how many they are. review reports the fact, not whether the tests are enough.
+- **Sensitive:** `sensitive: none`, or the number of sensitive files and, per kind, how many have it, as in `sensitive: 3 files (2 dependency, 1 ci)`. A file with two kinds is in both counts. The line is always printed. Each sensitive file is also one fact to look at, ranked after the untracked files, with a text that gives each kind of the file and then what happened to it: `dependency file, modified`, `ci file, deleted`, `build file, renamed`, `executable, added`, `symlink, added`, `submodule, changed`. A mode change reads `mode 100644 -> 100755`, and with other kinds `build file, mode 100644 -> 100755, modified`. A change of mode alone has no status. For a symlink and a submodule `modified` reads `changed` and `deleted` reads `removed`. Sensitive facts of the same rank are ordered by path, and `--all` lists every one. A sensitive file that is skipped, deleted or past the file limit is listed too.
 - **Complexity:** one line for the functions changed, as in section 7. A patch on stdin has no sources and so no complexity.
 - **`--all`:** lists every fact to look at, then every file by status, every changed symbol, every API change and every changed function with its complexity before and after.
 
@@ -196,7 +216,7 @@ The header is followed by the sections of the command. `diff` has the skipped-fi
 
 - `range`: `scope` is `branch`, `uncommitted`, `staged`, `unstaged` or `commits`. `base` and `head` are full SHAs where a side is a commit. For the three local scopes `head` is `HEAD`, the commit the index and the working tree sit on, and `base` is `HEAD` too, except for `unstaged` whose base side is the index and `base` is empty. Both are empty in a repository without commits. `workingTree` is true when the head side is the working tree (`branch`, `uncommitted`, `unstaged`) and false for `commits` and for `staged`, whose head side is the index.
 - `diff`: `files`, each with `path`, `oldPath` for a rename, `status`, `oldMode` and `newMode`, `symbols` and `hunks`. `oldMode` and `newMode` are file modes such as `100644`, and each is absent when the patch does not tell it (an added file has no `oldMode`). A line, in `hunks` and in a symbol's `changes`, has `kind`, `line` and `text`, and `noNewline` set to true when it ends its file without a newline, absent otherwise. A context line has `kind` `context` and `context` set to true, absent on a changed line, and its `line` is its number in the head. The context lines of a run are in the same array, before and after its changed lines, and a line shared by two runs appears once. A symbol has `status`, `kind`, `name`, `container`, `signature`, `exported` and `lines`. Details are open (section 15).
-- `summary`: the full fact document: `files` (with `path`, `oldPath`, `status`, `oldMode`, `newMode`, `added` and `removed`), `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), and `lookAt`, the ranked facts of the brief, all of them, not the first 10. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. `unavailable` names the facts the call cannot give.
+- `summary`: the full fact document: `files` (with `path`, `oldPath`, `status`, `oldMode`, `newMode`, `added` and `removed`), `totals`, `tests`, `symbols`, `api`, `complexity` (section 7), `lookAt`, the ranked facts of the brief, all of them, not the first 10, and `sensitive`, one entry per sensitive file with `path`, `oldPath` for a rename, `status` and `kinds`, in path order. A `lookAt` entry has `fact`, `path`, `detail`, and `line` and `symbol` when it has a place. A sensitive file is a `lookAt` entry with `fact` `sensitive`. `unavailable` names the facts the call cannot give.
 - `comment`: `action` (`created`, `updated`, `unchanged`, `skipped`), `url` when known and `reason` when skipped.
 
 On exit 2, stdout holds `{ "schema", "error": { "code", "message" } }`. The message also goes to stderr as one line. Without `--json`, errors go to stderr only.
@@ -304,14 +324,14 @@ The same range on the same repository gives byte-identical output on every OS.
 - **No network** except `review comment`, which calls the GitHub API.
 - **Isolated parsing.** Grammars parse untrusted source inside WebAssembly with memory and time limits, as in syntax. A file that crashes or hangs a grammar falls back to plain hunks and is counted.
 - **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output, and so is every character of the Unicode category Cf (format characters): zero-width spaces and joiners, LRM and RLM, the bidirectional controls, the byte order mark, word joiners and the tag characters. They can make a path, a package name or code read as something else. The escape is `\xNN` below U+0080, `\uNNNN` up to U+FFFF and `\UNNNNNNNN` above it. Paths, symbol names and signatures, changed lines, hunk headers and error messages all go through it. JSON keeps the characters as they are.
-- **Bounded.** Files over 1 MiB, files whose changed lines are all over 4 KiB and diffs beyond 5,000 changed files are skipped and counted.
+- **Bounded.** Files over 1 MiB, files whose changed lines are all over 4 KiB and diffs beyond 5,000 changed files are skipped and counted. Sensitive file facts cover every file.
 - **Read-only.** review never writes to the repository or changes git state. `review comment` writes only the pull request comment and the job summary.
 - **Token handling.** The GitHub token is read from the environment, never accepted as a flag and never printed.
 
 Non-guarantees:
 
 - Repository content is untrusted data. review shows it faithfully, so text written to steer an agent reaches the agent. JSON output keeps file content in dedicated fields.
-- review does not detect secrets in changed lines.
+- review does not detect secrets in changed lines. Sensitive file facts come from paths and modes, not from content.
 
 ## 11. Exit codes and compatibility
 
@@ -348,7 +368,7 @@ Compatibility:
 Not commitments:
 
 - More complexity modes, such as `cognitive` (SonarSource rules) and `length`, selected with a flag.
-- New dependencies added to manifests such as `go.mod` and `package.json`.
+- What changed inside a manifest, such as the dependencies added to `go.mod` and `package.json`. A manifest is a sensitive file today and its lines are not read.
 - Configurable thresholds.
 - Checks for team principles that linters cannot express.
 - Combining with explore to list the callers of changed symbols.
@@ -366,7 +386,8 @@ Git and parsing:
 
 - A user diff driver, `diff.external`, `textconv` and diff settings in git config do not change the output.
 - Renamed files keep their symbols.
-- Lockfiles, generated files, vendored paths, binary files and minified files appear only in the skipped counts and the skipped file list.
+- Lockfiles, generated files, vendored paths, binary files and minified files appear only in the skipped counts, the skipped file list and, when sensitive, the sensitive file facts. Their lines are never shown.
+- Sensitive files of every kind in section 4 give one fact each, from a git range and from the same patch on stdin, whatever their skip reason, including a deleted workflow, a renamed file whose old path was sensitive, a file past the file limit, and a manifest under `vendor/`.
 - A file with a syntax error yields the symbols outside the broken region. A file without a grammar falls back to plain hunks.
 
 Determinism:
