@@ -1,0 +1,5 @@
+pin-lock 1 observed=network,process,file
+(unattributed) - start ./bin/review by dash
+(unattributed) - start git by dash>./bin/review
+(unattributed) - write ~/.cache/review/** by dash>./bin/review # compiled grammar cache
+(unattributed) - move ~/.cache/review/** ~/.cache/review/** by dash>./bin/review # compiled grammar cache

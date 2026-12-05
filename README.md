@@ -208,6 +208,10 @@ The existing comment is the first one written by `author` whose body starts with
 
 The body is capped at 60,000 bytes and a paragraph counts what was left out. See [SPEC.md](SPEC.md) section 8.
 
+## Behaviour
+
+[pin.lock](pin.lock) records what a typical review run does on Linux, and CI enforces it with [pin](https://github.com/scoutbin/pin) on every change. review makes no network connections. It starts `git` and writes only to its compiled grammar cache in `~/.cache/review` (the user cache directory). The run is [scripts/pin-run.sh](scripts/pin-run.sh).
+
 ## Feedback
 
 Report bugs and request features in [GitHub Issues](https://github.com/scoutbin/review/issues). Pull requests are not accepted. See [CONTRIBUTING.md](https://github.com/scoutbin/.github/blob/main/CONTRIBUTING.md) for what to include in a report, and [SECURITY.md](https://github.com/scoutbin/.github/blob/main/SECURITY.md) for reporting vulnerabilities.
