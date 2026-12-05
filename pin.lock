@@ -1,5 +1,9 @@
-pin-lock 1 observed=network,process,file
+pin-lock 2 observed=network,process,file
 (unattributed) - start ./bin/review by dash
-(unattributed) - start git by dash>./bin/review
+(unattributed) - start ./bin/review:diff by dash
+(unattributed) - start git:cat-file by dash>./bin/review
+(unattributed) - start git:check-attr by dash>./bin/review
+(unattributed) - start git:diff by dash>./bin/review
+(unattributed) - start git:rev-parse by dash>./bin/review
 (unattributed) - write ~/.cache/review/** by dash>./bin/review # compiled grammar cache
 (unattributed) - move ~/.cache/review/** ~/.cache/review/** by dash>./bin/review # compiled grammar cache
