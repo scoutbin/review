@@ -407,23 +407,41 @@ look at:
 `review summary --comment` (and bare `review`, which runs summary) writes the brief as the body of a pull request comment. review only renders. It never posts, never reads a token and never uses the network or `gh`. The user pipes the body into `gh`.
 
 - `--comment` exists on `summary` only. `diff --comment` is a usage error (exit 2, code `usage`). `--comment` with `--json` is a usage error (exit 2, code `usage`).
-- Range, scope flags, `--all`, `--root` and a patch on stdin work as for `summary`. The text is the `summary` text, never colored.
-- Stdout is the body and nothing else: the line `<!-- scoutbin/review -->`, then the summary text in a code fence. The marker lets a workflow find its own comment.
-- The fence is backticks, at least three and one more than the longest run of backticks in the text, so no line of the text closes it. Inside it paths and symbol names of the change cannot render as links, images, HTML or mentions. Control characters in them are already escaped (section 10), so a newline cannot occur in a path.
-- The body is at most 60,000 bytes, below GitHub's limit of 65,536 characters. When cut, whole lines are removed from the end of the text inside the fence, and one line after the closing fence says how many: `N lines left out`.
-- Exit codes are those of `summary`. With no changed files the body is still written and the exit code is 1.
+- Range, scope flags, `--all`, `--root` and a patch on stdin work as for `summary`, with the same facts, counts and vocabulary.
+- Stdout is the body and nothing else: the line `<!-- scoutbin/review -->`, then plain markdown. The marker lets a workflow find its own comment.
+- The header is `**review** `<range>`: <counts>`. Counts that are zero are left out of the parentheses, and `, skipped: ...` is there only when files were skipped.
+- `#### Look at` lists the facts in rank order as bullets. A dependency or workflow finding that follows its sensitive file is a sub-bullet of that file, without the place word (`workflow`, `action`) and with `job `name`:` kept. The first 10 facts are visible, filled with whole items: a file is never split from its findings. The rest are in a `<details>` block headed `N more to look at`. `--all` shows every fact and has no block. With no facts the section says `nothing flagged`.
+- `#### Counts` has one line for each count that is not zero: `API`, `Sensitive`, `Secrets`, `Tests`, `Complexity` and `Unparsed`. `Tests` always stays. A missing line means zero. Secrets stay masked: the detector, the prefix and the length. A patch on stdin has no `API`, `Complexity` or `Unparsed` line and ends with a `Note` line.
+- Every value that comes from the change (paths, symbol names, job names, versions, reasons) is an inline code span, so it cannot render as a link, an image, HTML or a mention. The fence is one backtick longer than the longest run in the value, with a space on both sides when the value starts or ends with a backtick or is all spaces. An empty value is `(empty)`. Control characters are escaped first (section 10). Wording written by review is plain text.
+- `--pr-url <url>` links each file to its place in the pull request and is valid only with `--comment`. It must be `https://<host>/<owner>/<repo>/pull/<number>`: a plain host (GitHub Enterprise included, no port or user), owner and repo of `A-Za-z0-9._-`, digits, and no query, fragment or trailing slash. Anything else is a usage error (exit 2, code `usage`). Without it paths are code spans with no link.
+- A file links to `<url>/files#diff-<sha256 of the path, lowercase hex>`. `R<line>` is added when the line of the fact is an added line of the patch. A fact of the old side (a removed API or a deleted file) uses the hash of the old path and `L<line>` when that line is a removed line. A directory is a code span with no link.
+- The body is at most 60,000 bytes, below GitHub's limit of 65,536 characters. When cut, whole items are removed from the end of the facts and a paragraph says how many facts: `and N more, not shown (60,000 byte limit)`.
+- Exit codes are those of `summary`. With no changed files the body is the marker and the header line, and the exit code is 1.
 
-````text
+```markdown
 <!-- scoutbin/review -->
+
+**review** `782505c..ec1af4a`: 16 files, 53 symbols changed (52 added, 1 modified)
+
+#### Look at
+
+- [`.github/workflows/greet.yml`](https://github.com/o/r/pull/7/files#diff-1f0c...) ci file, added: 2 findings
+  - trigger added: `workflow_run`
+  - job `greet`: untrusted input in run: `github.event.workflow_run.head_commit.message`
+- [`internal/quota/quota.go`](https://github.com/o/r/pull/7/files#diff-9a4e...R12) function `Allow` cyclomatic 14, added, at or over warn (10)
+
+<details><summary>11 more to look at</summary>
+
+- `internal/quota/` code changed, no test changed
+
+</details>
+
+#### Counts
+
+- Sensitive: 1 file (1 ci)
+- Tests: 3 test files changed alongside 13 other files
+- Complexity: 23 functions changed, cyclomatic +115, max nesting 5
 ```
-review 782505c..d9ffd10
-2 files, 0 symbols changed (0 added, 0 removed, 0 modified)
-look at:
-  BENCH.md   199 lines changed, not parsed
-  README.md  2 lines changed, not parsed
-...
-```
-````
 
 Post or update the comment as the local user with `gh`:
 

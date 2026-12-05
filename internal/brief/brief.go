@@ -74,16 +74,39 @@ const maxNotable = 5
 const maxLargest = 5
 
 // Fact is one thing to look at. Line and Symbol are empty when the fact has no
-// single place. Size orders the facts of a kind that is ranked by it. Level is
-// the highest level a complexity fact stands at after the change.
+// single place. SymbolParts and DetailParts hold Symbol and Detail in pieces,
+// with the values of the change set apart from the wording of review. Size
+// orders the facts of a kind that is ranked by it. Level is the highest level a
+// complexity fact stands at after the change. OldSide is set when Line, or the
+// file of a fact without one, is of the old side: a removed API or a deleted
+// file. OldPath is where a renamed file stood.
 type Fact struct {
-	Kind   Kind
-	Path   string
-	Line   int
-	Symbol string
-	Detail string
-	Size   int
-	Level  complexity.Level
+	Kind        Kind
+	Path        string
+	OldPath     string
+	Line        int
+	OldSide     bool
+	Symbol      string
+	SymbolParts change.Parts
+	Detail      string
+	DetailParts change.Parts
+	Size        int
+	Level       complexity.Level
+}
+
+// settle makes the text of a fact the join of its parts. A fact given as text
+// alone gets it as one part of wording.
+func (f *Fact) settle() {
+	f.SymbolParts = settled(f.SymbolParts, f.Symbol)
+	f.DetailParts = settled(f.DetailParts, f.Detail)
+	f.Symbol, f.Detail = f.SymbolParts.String(), f.DetailParts.String()
+}
+
+func settled(parts change.Parts, text string) change.Parts {
+	if parts == nil {
+		return change.Parts{}.Plain(text)
+	}
+	return parts
 }
 
 // Range returns the ranked facts of a change read from a repository. Files
@@ -103,7 +126,7 @@ func Range(c change.Change) []Fact {
 			facts = append(facts, Fact{Kind: Untracked, Path: f.Path, Detail: "untracked, not in git"})
 		}
 		for _, a := range f.API {
-			facts = append(facts, apiFact(a))
+			facts = append(facts, apiFact(f.OldPath, a))
 		}
 		for _, sym := range f.Symbols {
 			if fact, ok := complexityFact(f.Path, sym); ok {
@@ -147,7 +170,7 @@ func Patch(c change.Change) []Fact {
 		}
 	}
 	for k, n := range sizes {
-		funcs = append(funcs, Fact{Kind: LargeFunction, Path: k.path, Symbol: k.fn, Size: n,
+		funcs = append(funcs, Fact{Kind: LargeFunction, Path: k.path, SymbolParts: change.Parts{}.Value(k.fn), Size: n,
 			Detail: lines(n) + " changed"})
 	}
 	funcs = sorted(funcs)
@@ -175,9 +198,9 @@ func sensitive(c change.Change) []Fact {
 		}
 		detail := sensitiveDetail(s)
 		if unlisted > 0 {
-			detail += ", " + strconv.Itoa(unlisted) + " notable not listed"
+			detail = detail.Plain(", " + strconv.Itoa(unlisted) + " notable not listed")
 		}
-		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, Detail: detail})
+		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, OldPath: s.OldPath, OldSide: s.Status == patch.Deleted, DetailParts: detail})
 		if s.LockfileOnly {
 			facts = append(facts, Fact{Kind: Dependency, Path: s.Path, Detail: "lockfile changed without a manifest change"})
 		}
@@ -196,9 +219,9 @@ func secrets(c change.Change) []Fact {
 			j++
 		}
 		for k, s := range c.Secrets[i:min(j, i+maxNotable)] {
-			f := Fact{Kind: Secret, Path: s.Path, Line: s.Line, Detail: SecretDetail(s)}
+			f := Fact{Kind: Secret, Path: s.Path, Line: s.Line, DetailParts: secretParts(s)}
 			if k == 0 && j-i > maxNotable {
-				f.Detail += ", " + strconv.Itoa(j-i-maxNotable) + " not listed"
+				f.DetailParts = f.DetailParts.Plain(", " + strconv.Itoa(j-i-maxNotable) + " not listed")
 			}
 			facts = append(facts, f)
 		}
@@ -210,14 +233,16 @@ func secrets(c change.Change) []Fact {
 // SecretDetail names the detector of a credential, then the prefix and the
 // length that its format fixes, and whether the file is a test file. It never
 // has the credential.
-func SecretDetail(s change.Secret) string {
-	detail := s.Detector + " (" + s.Prefix + "..."
+func SecretDetail(s change.Secret) string { return secretParts(s).String() }
+
+func secretParts(s change.Secret) change.Parts {
+	detail := change.Parts{}.Plain(s.Detector + " (").Value(s.Prefix).Plain("...")
 	if s.Size > 0 {
-		detail += ", " + strconv.Itoa(s.Size) + " chars"
+		detail = detail.Plain(", " + strconv.Itoa(s.Size) + " chars")
 	}
-	detail += ")"
+	detail = detail.Plain(")")
 	if s.Test {
-		detail += ", in a test file"
+		detail = detail.Plain(", in a test file")
 	}
 	return detail
 }
@@ -247,7 +272,7 @@ func notable(s change.SensitiveFile) (listed []Fact, unlisted int) {
 			unlisted++
 			continue
 		}
-		listed = append(listed, Fact{Kind: Dependency, Path: s.Path, Symbol: d.Name, Detail: notableDetail(d)})
+		listed = append(listed, Fact{Kind: Dependency, Path: s.Path, Symbol: d.Name, SymbolParts: change.Parts{}.Value(d.Name), DetailParts: notableDetail(d)})
 	}
 	return listed, unlisted
 }
@@ -261,7 +286,7 @@ func workflowFacts(s change.SensitiveFile) (listed []Fact, unlisted int) {
 		case len(listed) == maxNotable:
 			unlisted++
 		default:
-			listed = append(listed, Fact{Kind: Workflow, Path: s.Path, Line: w.Line, Symbol: WorkflowPlace(s.Path, w), Detail: w.Detail})
+			listed = append(listed, Fact{Kind: Workflow, Path: s.Path, Line: w.Line, SymbolParts: workflowPlace(s.Path, w), Detail: w.Detail, DetailParts: w.Parts})
 		}
 	}
 	return listed, unlisted
@@ -269,14 +294,16 @@ func workflowFacts(s change.SensitiveFile) (listed []Fact, unlisted int) {
 
 // WorkflowPlace says where a finding stands: its job, else the workflow or the
 // action file.
-func WorkflowPlace(p string, w change.WorkflowFinding) string {
+func WorkflowPlace(p string, w change.WorkflowFinding) string { return workflowPlace(p, w).String() }
+
+func workflowPlace(p string, w change.WorkflowFinding) change.Parts {
 	switch {
 	case w.Job != "":
-		return "job " + w.Job
+		return change.Parts{}.Plain("job ").Value(w.Job)
 	case workflow.IsAction(p):
-		return "action"
+		return change.Parts{}.Plain("action")
 	}
-	return "workflow"
+	return change.Parts{}.Plain("workflow")
 }
 
 // workflowSummary counts the notable findings of a workflow or action file.
@@ -300,38 +327,38 @@ func workflowSummary(s change.SensitiveFile) string {
 // added: node build.js", "dependencies, git source changed: 1.0.0 -> github:x/y",
 // "locked, integrity changed, same version: 1.2.3". A source that points
 // somewhere ends the line with where.
-func notableDetail(d change.DependencyChange) string {
-	what := d.Scope
+func notableDetail(d change.DependencyChange) change.Parts {
+	what := change.Parts{}.Value(d.Scope)
 	if d.Change == change.DependencyMoved {
-		what = d.FromScope + " -> " + d.Scope
+		what = change.Parts{}.Value(d.FromScope).Plain(" -> ").Value(d.Scope)
 	}
 	switch {
 	case d.Scope == "script":
-		what = "install script"
+		what = change.Parts{}.Plain("install script")
 	case d.Integrity:
-		return what + ", integrity changed, same version: " + text.Clip(d.To, maxSpec) + origin(d)
+		return origin(what.Plain(", integrity changed, same version: ").Value(text.Clip(d.To, maxSpec)), d)
 	case d.Source != "":
-		what += ", " + d.Source + " source"
+		what = what.Plain(", ").Value(d.Source).Plain(" source")
 	}
-	what += " " + d.Change + ": "
+	what = what.Plain(" " + d.Change + ": ")
 	switch d.Change {
 	case change.DependencyAdded:
-		return what + text.Clip(d.To, maxSpec) + origin(d)
+		return origin(what.Value(text.Clip(d.To, maxSpec)), d)
 	case change.DependencyRemoved:
-		return what + text.Clip(d.From, maxSpec) + origin(d)
+		return origin(what.Value(text.Clip(d.From, maxSpec)), d)
 	case change.DependencyMoved:
 		if d.From == d.To {
-			return what + text.Clip(d.To, maxSpec)
+			return what.Value(text.Clip(d.To, maxSpec))
 		}
 	}
-	return what + text.Clip(d.From, maxSpec) + " -> " + text.Clip(d.To, maxSpec) + origin(d)
+	return origin(what.Value(text.Clip(d.From, maxSpec)).Plain(" -> ").Value(text.Clip(d.To, maxSpec)), d)
 }
 
-func origin(d change.DependencyChange) string {
+func origin(p change.Parts, d change.DependencyChange) change.Parts {
 	if d.Origin == "" {
-		return ""
+		return p
 	}
-	return " (" + text.Clip(d.Origin, maxSpec) + ")"
+	return p.Plain(" (").Value(text.Clip(d.Origin, maxSpec)).Plain(")")
 }
 
 // maxSpec bounds a version or spec in a fact, which a reader scans in a line.
@@ -340,12 +367,12 @@ const maxSpec = 60
 // dependencySummary counts the changes of a manifest or lockfile, as in "2
 // added, 1 removed, 3 changed". The hashes of go.mod files in go.sum count
 // apart, and a lockfile that was not parsed says why.
-func dependencySummary(s change.SensitiveFile) string {
+func dependencySummary(s change.SensitiveFile) change.Parts {
 	if s.Manifest == change.ManifestNotParsed {
 		if s.Reason != "" {
-			return "not parsed: " + s.Reason
+			return change.Parts{}.Plain("not parsed: ").Value(s.Reason)
 		}
-		return "not parsed"
+		return change.Parts{}.Plain("not parsed")
 	}
 	var n [4]int
 	var goMod int
@@ -375,16 +402,22 @@ func dependencySummary(s change.SensitiveFile) string {
 		parts = append(parts, strconv.Itoa(goMod)+" go.mod lines")
 	}
 	if len(parts) == 0 {
-		return "no dependency changes"
+		return change.Parts{}.Plain("no dependency changes")
 	}
-	return strings.Join(parts, ", ")
+	return change.Parts{}.Plain(strings.Join(parts, ", "))
 }
 
 // sensitiveDetail is one clause for each kind of a file, then what happened to
 // it. A change of mode alone has no status to add. A link and a submodule
 // report changed and removed where other files report modified and deleted.
-func sensitiveDetail(s change.SensitiveFile) string {
-	var parts []string
+func sensitiveDetail(s change.SensitiveFile) change.Parts {
+	var detail change.Parts
+	clause := func(p change.Parts) {
+		if len(detail) > 0 {
+			detail = detail.Plain(", ")
+		}
+		detail = append(detail, p...)
+	}
 	status := string(s.Status)
 	if s.Status == patch.Binary {
 		status = string(patch.Modified)
@@ -393,12 +426,12 @@ func sensitiveDetail(s change.SensitiveFile) string {
 		switch k {
 		case change.Mode:
 			if s.OldMode == "" {
-				parts = append(parts, "executable")
+				clause(change.Parts{}.Plain("executable"))
 			} else {
-				parts = append(parts, "mode "+s.OldMode+" -> "+s.NewMode)
+				clause(change.Parts{}.Plain("mode ").Value(s.OldMode).Plain(" -> ").Value(s.NewMode))
 			}
 		case change.Symlink, change.Submodule:
-			parts = append(parts, string(k))
+			clause(change.Parts{}.Plain(string(k)))
 			switch s.Status {
 			case patch.Modified:
 				status = "changed"
@@ -406,29 +439,28 @@ func sensitiveDetail(s change.SensitiveFile) string {
 				status = "removed"
 			}
 		default:
-			parts = append(parts, string(k)+" file")
+			clause(change.Parts{}.Plain(string(k) + " file"))
 		}
 	}
 	if s.Status != patch.ModeOnly {
-		parts = append(parts, status)
+		clause(change.Parts{}.Plain(status))
 	}
-	detail := strings.Join(parts, ", ")
 	switch {
 	case s.Manifest != "":
-		detail += ": " + dependencySummary(s)
+		detail = append(detail.Plain(": "), dependencySummary(s)...)
 	case s.WorkflowState == change.ManifestParsed:
-		detail += ": " + workflowSummary(s)
+		detail = detail.Plain(": " + workflowSummary(s))
 	case s.WorkflowState == change.ManifestNotParsed:
-		detail += ": not parsed: " + s.Reason
+		detail = detail.Plain(": not parsed: ").Value(s.Reason)
 	}
 	return detail
 }
 
-func apiFact(a change.API) Fact {
-	f := Fact{Path: a.Path, Line: a.Line, Symbol: a.Kind + " " + qualified(a.Container, a.Name)}
+func apiFact(oldPath string, a change.API) Fact {
+	f := Fact{Path: a.Path, Line: a.Line, SymbolParts: change.Parts{}.Plain(a.Kind + " ").Value(qualified(a.Container, a.Name))}
 	switch a.Status {
 	case change.SymbolRemoved:
-		f.Kind, f.Detail = APIRemoved, "exported, removed"
+		f.Kind, f.Detail, f.OldSide, f.OldPath = APIRemoved, "exported, removed", true, oldPath
 	case change.SymbolAdded:
 		f.Kind, f.Detail = APIAdded, "exported, added"
 	default:
@@ -479,7 +511,7 @@ func complexityFact(file string, s change.Symbol) (Fact, bool) {
 	if len(clauses) == 0 {
 		return Fact{}, false
 	}
-	return Fact{Kind: Complexity, Path: file, Line: s.Start, Symbol: s.Kind + " " + qualified(s.Container, s.Name),
+	return Fact{Kind: Complexity, Path: file, Line: s.Start, SymbolParts: change.Parts{}.Plain(s.Kind + " ").Value(qualified(s.Container, s.Name)),
 		Detail: strings.Join(clauses, "; "), Size: size, Level: level}, true
 }
 
@@ -526,6 +558,9 @@ func example(dir string) bool {
 }
 
 func sorted(facts []Fact) []Fact {
+	for i := range facts {
+		facts[i].settle()
+	}
 	slices.SortFunc(facts, func(a, b Fact) int {
 		return cmp.Or(cmp.Compare(rankOf(a), rankOf(b)), cmp.Compare(b.Size, a.Size),
 			cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Symbol, b.Symbol), cmp.Compare(a.Detail, b.Detail))

@@ -307,8 +307,7 @@ func pad(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-len(s)))
 }
 
-func apiLine(c change.Change) string {
-	var added, removed, changed int
+func apiCounts(c change.Change) (added, removed, changed int) {
 	for _, f := range c.Files {
 		for _, a := range f.API {
 			switch a.Status {
@@ -321,6 +320,11 @@ func apiLine(c change.Change) string {
 			}
 		}
 	}
+	return added, removed, changed
+}
+
+func apiLine(c change.Change) string {
+	added, removed, changed := apiCounts(c)
 	if added+removed+changed == 0 {
 		return "api: no changes"
 	}
@@ -333,6 +337,10 @@ func sensitiveLine(files []change.SensitiveFile) string {
 	if len(files) == 0 {
 		return "sensitive: none"
 	}
+	return "sensitive: " + sensitiveCounts(files)
+}
+
+func sensitiveCounts(files []change.SensitiveFile) string {
 	var parts []string
 	for _, k := range change.Kinds {
 		n := 0
@@ -345,15 +353,19 @@ func sensitiveLine(files []change.SensitiveFile) string {
 			parts = append(parts, strconv.Itoa(n)+" "+string(k))
 		}
 	}
-	return "sensitive: " + count(len(files), "file") + " (" + strings.Join(parts, ", ") + ")"
+	return count(len(files), "file") + " (" + strings.Join(parts, ", ") + ")"
 }
 
 // secretsLine counts the credentials found, and per detector how many.
 func secretsLine(c change.Change) string {
-	total := len(c.Secrets) + c.SecretsUnlisted
-	if total == 0 {
+	if len(c.Secrets)+c.SecretsUnlisted == 0 {
 		return "secrets: none"
 	}
+	return "secrets: " + secretsCounts(c)
+}
+
+func secretsCounts(c change.Change) string {
+	total := len(c.Secrets) + c.SecretsUnlisted
 	var parts []string
 	for _, name := range secret.Names() {
 		n := 0
@@ -366,7 +378,7 @@ func secretsLine(c change.Change) string {
 			parts = append(parts, strconv.Itoa(n)+" "+name)
 		}
 	}
-	out := "secrets: " + strconv.Itoa(total) + " (" + strings.Join(parts, ", ") + ")"
+	out := strconv.Itoa(total) + " (" + strings.Join(parts, ", ") + ")"
 	if c.SecretsUnlisted > 0 {
 		out += ", " + strconv.Itoa(c.SecretsUnlisted) + " not counted by detector"
 	}
@@ -449,7 +461,9 @@ func measures(c change.Complexity) string {
 	return out
 }
 
-func testsLine(t change.Tests) string {
+func testsLine(t change.Tests) string { return "tests: " + testsCounts(t) }
+
+func testsCounts(t change.Tests) string {
 	files := count(t.TestFiles-t.Deleted, "test file")
 	deleted := ""
 	if t.Deleted > 0 {
@@ -460,11 +474,11 @@ func testsLine(t change.Tests) string {
 		if deleted != "" {
 			deleted += ","
 		}
-		return "tests: " + files + " changed" + deleted + " alongside " + count(t.OtherFiles, "other file")
+		return files + " changed" + deleted + " alongside " + count(t.OtherFiles, "other file")
 	case t.TestFiles > 0:
-		return "tests: only test files changed (" + files + deleted + ")"
+		return "only test files changed (" + files + deleted + ")"
 	}
-	return "tests: no test file changed (" + count(t.OtherFiles, "other file") + ")"
+	return "no test file changed (" + count(t.OtherFiles, "other file") + ")"
 }
 
 // writeAll lists every file by status, and for a range every symbol and API

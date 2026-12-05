@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 
 	"github.com/scoutbin/review/internal/analyze"
@@ -20,6 +21,11 @@ import (
 	"github.com/scoutbin/spine/cli"
 	"github.com/scoutbin/syntax/engine"
 )
+
+// pullRequestURL is a pull request address: a plain host, an owner and a
+// repository of name characters, and a number, with no port, query, fragment
+// or trailing slash.
+var pullRequestURL = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*/(\.*[A-Za-z0-9_-][A-Za-z0-9._-]*)/(\.*[A-Za-z0-9_-][A-Za-z0-9._-]*)/pull/[0-9]+$`)
 
 // maxInput is the largest patch that is read.
 const maxInput = 64 << 20
@@ -77,18 +83,23 @@ func (a *app) commands() []*cli.Command {
 			Summary: "Show a reviewer brief of a change: what to look at first and the counts",
 			Args:    rangeArg,
 			Flags: append(slices.Concat(rootFlag, scopeFlags), cli.Flag{Name: "all", Kind: cli.KindBool, Help: "List every file, symbol and API change, and every fact to look at"},
-				cli.Flag{Name: "comment", Kind: cli.KindBool, Help: "Write the brief as a pull request comment body in markdown, to pipe into gh pr comment"}),
+				cli.Flag{Name: "comment", Kind: cli.KindBool, Help: "Write the brief as a pull request comment body in markdown, to pipe into gh pr comment"},
+				cli.Flag{Name: "pr-url", Kind: cli.KindString, Help: "With --comment, link the files to this pull request: https://<host>/<owner>/<repo>/pull/<number>"}),
 			Run: func(c *cli.Context) error {
-				all, comment := c.Bool("all"), c.Bool("comment")
-				if comment && c.Bool("json") {
+				all, comment, prURL := c.Bool("all"), c.Bool("comment"), c.String("pr-url")
+				switch {
+				case comment && c.Bool("json"):
 					return a.finish(c, usage("--comment and --json cannot be combined"))
+				case prURL != "" && !comment:
+					return a.finish(c, usage("--pr-url needs --comment"))
+				case prURL != "" && !pullRequestURL.MatchString(prURL):
+					return a.finish(c, usage("--pr-url must be https://<host>/<owner>/<repo>/pull/<number>"))
 				}
 				return a.run(c, func(header string, ch change.Change) string {
-					text := output.SummaryText(header, ch, all)
 					if comment {
-						return output.CommentBody(text)
+						return output.SummaryComment(header, ch, all, prURL)
 					}
-					return text
+					return output.SummaryText(header, ch, all)
 				}, output.SummaryJSON)
 			},
 		},

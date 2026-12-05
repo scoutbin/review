@@ -382,7 +382,7 @@ func sensitiveJSON(s change.SensitiveFile) sensitiveFile {
 	case change.ManifestParsed:
 		findings := []workflowFinding{}
 		for _, w := range s.Workflow {
-			findings = append(findings, workflowFinding(w))
+			findings = append(findings, workflowFinding{w.Rule, w.Job, w.Step, w.Detail, w.Line, w.Notable})
 		}
 		out.Workflow = &findings
 	case change.ManifestNotParsed:

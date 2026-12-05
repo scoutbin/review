@@ -163,11 +163,25 @@ Outputs: `version` (the installed tag) and `path` (the absolute path of the exec
 
 ## Pull request comment
 
-`--comment` on `summary` writes the brief as a markdown comment body: a hidden marker line, then the text in a code fence so paths and symbol names from the pull request render as plain text. review does not post it and never touches the network or a token. Pipe it into `gh` to comment as yourself:
+`--comment` on `summary` writes the brief as a markdown comment body: a hidden marker line, a header, what to look at and the counts. Every path and name from the pull request is a code span, so it cannot render as a link, a mention or HTML. `--pr-url https://<host>/<owner>/<repo>/pull/<number>` links each file to its place in the pull request. review does not post the body and never touches the network or a token. Pipe it into `gh` to comment as yourself:
 
 ```sh
-review summary --comment main...HEAD | gh pr comment 123 --edit-last --create-if-none --body-file -
+review summary --comment --pr-url https://github.com/o/r/pull/123 main...HEAD | gh pr comment 123 --edit-last --create-if-none --body-file -
 ```
+
+```markdown
+**review** `782505c..ec1af4a`: 16 files, 53 symbols changed (52 added, 1 modified)
+
+#### Look at
+
+- [`comment/comment.sh`](https://github.com/o/r/pull/123/files#diff-362e...) executable, added
+
+#### Counts
+
+- Tests: 3 test files changed alongside 13 other files
+```
+
+The first 10 facts are shown and the rest are folded under `N more to look at`. A count line that is missing means the count is zero, not that it was not checked.
 
 In GitHub Actions, the comment action posts it as `github-actions[bot]`, one comment per pull request, updated in place. Run `scoutbin/review` first so review is on PATH:
 
@@ -192,7 +206,7 @@ The action reviews `<base sha>...<head sha>` of the pull request, so the checkou
 
 The existing comment is the first one written by `author` whose body starts with the marker line, so a comment that only copies the marker is never edited. When its body already equals the new one, nothing is written. The brief is also added to the job summary. On pull requests from forks the token is read-only: the action prints a notice and leaves the brief in the job summary.
 
-The body is capped at 60,000 bytes and ends with a line counting what was left out. See [SPEC.md](SPEC.md) section 8.
+The body is capped at 60,000 bytes and a paragraph counts what was left out. See [SPEC.md](SPEC.md) section 8.
 
 ## Feedback
 
