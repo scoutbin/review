@@ -217,7 +217,11 @@ func redactSensitive(files []change.SensitiveFile) {
 		}
 		for i := range f.Workflow {
 			w := &f.Workflow[i]
-			w.Job, w.Step, w.Detail = redact(w.Job), redact(w.Step), redact(w.Detail)
+			w.Job, w.Step = redact(w.Job), redact(w.Step)
+			for k := range w.Parts {
+				w.Parts[k].Text = redact(w.Parts[k].Text)
+			}
+			w.Detail = w.Parts.String()
 		}
 	}
 }

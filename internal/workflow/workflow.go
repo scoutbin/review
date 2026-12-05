@@ -267,15 +267,15 @@ func readSteps(j job, steps *node) job {
 // compare lists the findings of the head that the base does not have.
 func compare(base, head *doc) []change.WorkflowFinding {
 	var out []change.WorkflowFinding
-	add := func(rule, job, step, detail string, line int, notable bool) {
-		out = append(out, change.WorkflowFinding{Rule: rule, Job: text.Clip(job, maxName), Step: step, Detail: detail, Line: line, Notable: notable})
+	add := func(rule, job, step string, detail change.Parts, line int, notable bool) {
+		out = append(out, change.WorkflowFinding{Rule: rule, Job: text.Clip(job, maxName), Step: step, Detail: detail.String(), Parts: detail, Line: line, Notable: notable})
 	}
 	for _, t := range head.triggers {
 		if (t.name == "pull_request_target" || t.name == "workflow_run") && !slices.ContainsFunc(base.triggers, func(b trigger) bool { return b.name == t.name }) {
-			add(RuleTrigger, "", "", "trigger added: "+t.name, t.line, true)
+			add(RuleTrigger, "", "", change.Parts{}.Plain("trigger added: ").Value(t.name), t.line, true)
 		}
 	}
-	if d := widened(base.perms, head.perms); d != "" {
+	if d := widened(base.perms, head.perms); d != nil {
 		add(RulePermissions, "", "", d, lineOf(head.perms, 0), true)
 	}
 	baseJobs := map[string]*job{}
@@ -296,12 +296,12 @@ func compare(base, head *doc) []change.WorkflowFinding {
 			if hp == nil {
 				hp = head.perms
 			}
-			if d := widened(bp, hp); d != "" {
+			if d := widened(bp, hp); d != nil {
 				add(RulePermissions, j.id, "", d, lineOf(j.perms, j.line), true)
 			}
 		}
 		if j.secretsLine > 0 && (bj == nil || bj.secretsLine == 0) {
-			add(RuleSecrets, j.id, "", "secrets: inherit added", j.secretsLine, true)
+			add(RuleSecrets, j.id, "", change.Parts{}.Plain("secrets: inherit added"), j.secretsLine, true)
 		}
 		for _, u := range usesFindings(bj, j) {
 			add(RuleUses, j.id, u.step, u.detail, u.line, u.notable)
@@ -326,18 +326,18 @@ func lineOf(p *perms, fallback int) int {
 // write-all is write for every scope and an absent key before is not write.
 // Removing the key where it restricted is reported too, as the repository
 // default then applies. Narrowing is not.
-func widened(base, head *perms) string {
+func widened(base, head *perms) change.Parts {
 	if head == nil {
 		if base != nil && base.all != "write-all" {
-			return "permissions removed"
+			return change.Parts{}.Plain("permissions removed")
 		}
-		return ""
+		return nil
 	}
 	if head.all == "write-all" {
 		if base != nil && base.all == "write-all" {
-			return ""
+			return nil
 		}
-		return "permissions widened: write-all"
+		return change.Parts{}.Plain("permissions widened: write-all")
 	}
 	var scopes []string
 	for s, level := range head.scopes {
@@ -346,23 +346,26 @@ func widened(base, head *perms) string {
 		}
 	}
 	if len(scopes) == 0 {
-		return ""
+		return nil
 	}
 	slices.Sort(scopes)
 	more := len(scopes) - min(len(scopes), maxScopes)
-	for i := range scopes[:len(scopes)-more] {
-		scopes[i] = text.Clip(scopes[i], maxName) + " write"
+	out := change.Parts{}.Plain("permissions widened: ")
+	for i, scope := range scopes[:len(scopes)-more] {
+		if i > 0 {
+			out = out.Plain(", ")
+		}
+		out = out.Value(text.Clip(scope, maxName)).Plain(" write")
 	}
-	out := "permissions widened: " + strings.Join(scopes[:len(scopes)-more], ", ")
 	if more > 0 {
-		out += ", +" + strconv.Itoa(more) + " more"
+		out = out.Plain(", +" + strconv.Itoa(more) + " more")
 	}
 	return out
 }
 
 type finding struct {
 	step    string
-	detail  string
+	detail  change.Parts
 	line    int
 	notable bool
 }
@@ -454,13 +457,15 @@ func usesFindings(base, head *job) []finding {
 		f := finding{step: u.step, line: u.line, notable: !pinned(u.ref)}
 		switch {
 		case !f.notable && changed:
-			f.detail = "uses pinned commit changed: " + name + ", " + shortVersion(versionOf(old[from].ref)) + " -> " + shortVersion(versionOf(u.ref))
+			f.detail = change.Parts{}.Plain("uses pinned commit changed: ").Value(name).Plain(", ").
+				Value(shortVersion(versionOf(old[from].ref))).Plain(" -> ").Value(shortVersion(versionOf(u.ref)))
 		case !f.notable:
-			f.detail = "uses added, pinned: " + name + "@" + shortVersion(versionOf(u.ref))
+			f.detail = change.Parts{}.Plain("uses added, pinned: ").Value(name + "@" + shortVersion(versionOf(u.ref)))
 		case changed:
-			f.detail = "uses not pinned to a commit: " + text.Clip(u.ref, maxRef) + ", changed from " + shortVersion(versionOf(old[from].ref))
+			f.detail = change.Parts{}.Plain("uses not pinned to a commit: ").Value(text.Clip(u.ref, maxRef)).
+				Plain(", changed from ").Value(shortVersion(versionOf(old[from].ref)))
 		default:
-			f.detail = "uses not pinned to a commit: " + text.Clip(u.ref, maxRef) + ", added"
+			f.detail = change.Parts{}.Plain("uses not pinned to a commit: ").Value(text.Clip(u.ref, maxRef)).Plain(", added")
 		}
 		out = append(out, f)
 	}
@@ -589,7 +594,7 @@ func injections(base, head *job) []finding {
 				seen[key]--
 				continue
 			}
-			out = append(out, finding{sc.step, "untrusted input in " + sc.where + ": " + text.Clip(r.path, maxRef), r.line, true})
+			out = append(out, finding{sc.step, change.Parts{}.Plain("untrusted input in " + sc.where + ": ").Value(text.Clip(r.path, maxRef)), r.line, true})
 		}
 	}
 	return out
