@@ -110,6 +110,7 @@ func TestComment(t *testing.T) {
 				"GITHUB_OUTPUT=" + filepath.Join(dir, "output"),
 				"GITHUB_STEP_SUMMARY=" + filepath.Join(dir, "summary"),
 				"GITHUB_REPOSITORY=o/r",
+				"GITHUB_SERVER_URL=https://github.com",
 				"EVENT_NAME=" + event,
 				"BASE_SHA=" + sha,
 				"HEAD_SHA=" + sha,
@@ -149,7 +150,7 @@ func TestComment(t *testing.T) {
 				if got := read(t, filepath.Join(dir, "summary")); got != hostile {
 					t.Errorf("step summary %q", got)
 				}
-				if got := strings.TrimSpace(read(t, filepath.Join(dir, "review.args"))); got != "summary --all --comment "+sha+"..."+sha {
+				if got := strings.TrimSpace(read(t, filepath.Join(dir, "review.args"))); got != "summary --all --comment --pr-url https://github.com/o/r/pull/5 "+sha+"..."+sha {
 					t.Errorf("review args %q", got)
 				}
 			}

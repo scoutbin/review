@@ -27,7 +27,7 @@ command -v review >/dev/null ||
 
 args=(summary)
 [ "$INPUT_ALL" = true ] && args+=(--all)
-args+=(--comment "$BASE_SHA...$HEAD_SHA")
+args+=(--comment --pr-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" "$BASE_SHA...$HEAD_SHA")
 
 body_file="$(mktemp)"
 trap 'rm -f "$body_file"' EXIT

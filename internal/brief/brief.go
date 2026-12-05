@@ -198,9 +198,9 @@ func sensitive(c change.Change) []Fact {
 		}
 		detail := sensitiveDetail(s)
 		if unlisted > 0 {
-			detail += ", " + strconv.Itoa(unlisted) + " notable not listed"
+			detail = detail.Plain(", " + strconv.Itoa(unlisted) + " notable not listed")
 		}
-		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, OldPath: s.OldPath, OldSide: s.Status == patch.Deleted, Detail: detail})
+		facts = append(facts, Fact{Kind: Sensitive, Path: s.Path, OldPath: s.OldPath, OldSide: s.Status == patch.Deleted, DetailParts: detail})
 		if s.LockfileOnly {
 			facts = append(facts, Fact{Kind: Dependency, Path: s.Path, Detail: "lockfile changed without a manifest change"})
 		}
@@ -367,12 +367,12 @@ const maxSpec = 60
 // dependencySummary counts the changes of a manifest or lockfile, as in "2
 // added, 1 removed, 3 changed". The hashes of go.mod files in go.sum count
 // apart, and a lockfile that was not parsed says why.
-func dependencySummary(s change.SensitiveFile) string {
+func dependencySummary(s change.SensitiveFile) change.Parts {
 	if s.Manifest == change.ManifestNotParsed {
 		if s.Reason != "" {
-			return "not parsed: " + s.Reason
+			return change.Parts{}.Plain("not parsed: ").Value(s.Reason)
 		}
-		return "not parsed"
+		return change.Parts{}.Plain("not parsed")
 	}
 	var n [4]int
 	var goMod int
@@ -402,16 +402,22 @@ func dependencySummary(s change.SensitiveFile) string {
 		parts = append(parts, strconv.Itoa(goMod)+" go.mod lines")
 	}
 	if len(parts) == 0 {
-		return "no dependency changes"
+		return change.Parts{}.Plain("no dependency changes")
 	}
-	return strings.Join(parts, ", ")
+	return change.Parts{}.Plain(strings.Join(parts, ", "))
 }
 
 // sensitiveDetail is one clause for each kind of a file, then what happened to
 // it. A change of mode alone has no status to add. A link and a submodule
 // report changed and removed where other files report modified and deleted.
-func sensitiveDetail(s change.SensitiveFile) string {
-	var parts []string
+func sensitiveDetail(s change.SensitiveFile) change.Parts {
+	var detail change.Parts
+	clause := func(p change.Parts) {
+		if len(detail) > 0 {
+			detail = detail.Plain(", ")
+		}
+		detail = append(detail, p...)
+	}
 	status := string(s.Status)
 	if s.Status == patch.Binary {
 		status = string(patch.Modified)
@@ -420,12 +426,12 @@ func sensitiveDetail(s change.SensitiveFile) string {
 		switch k {
 		case change.Mode:
 			if s.OldMode == "" {
-				parts = append(parts, "executable")
+				clause(change.Parts{}.Plain("executable"))
 			} else {
-				parts = append(parts, "mode "+s.OldMode+" -> "+s.NewMode)
+				clause(change.Parts{}.Plain("mode ").Value(s.OldMode).Plain(" -> ").Value(s.NewMode))
 			}
 		case change.Symlink, change.Submodule:
-			parts = append(parts, string(k))
+			clause(change.Parts{}.Plain(string(k)))
 			switch s.Status {
 			case patch.Modified:
 				status = "changed"
@@ -433,20 +439,19 @@ func sensitiveDetail(s change.SensitiveFile) string {
 				status = "removed"
 			}
 		default:
-			parts = append(parts, string(k)+" file")
+			clause(change.Parts{}.Plain(string(k) + " file"))
 		}
 	}
 	if s.Status != patch.ModeOnly {
-		parts = append(parts, status)
+		clause(change.Parts{}.Plain(status))
 	}
-	detail := strings.Join(parts, ", ")
 	switch {
 	case s.Manifest != "":
-		detail += ": " + dependencySummary(s)
+		detail = append(detail.Plain(": "), dependencySummary(s)...)
 	case s.WorkflowState == change.ManifestParsed:
-		detail += ": " + workflowSummary(s)
+		detail = detail.Plain(": " + workflowSummary(s))
 	case s.WorkflowState == change.ManifestNotParsed:
-		detail += ": not parsed: " + s.Reason
+		detail = detail.Plain(": not parsed: ").Value(s.Reason)
 	}
 	return detail
 }
