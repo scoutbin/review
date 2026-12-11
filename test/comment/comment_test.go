@@ -38,10 +38,10 @@ exit "$(cat "$FAKE/review.code")"
 `
 
 type setup struct {
-	event, headRepo, all string
-	reviewCode           string
-	noReview             bool
-	list, current        string
+	event, headRepo string
+	reviewCode      string
+	noReview        bool
+	list, current   string
 }
 
 func TestComment(t *testing.T) {
