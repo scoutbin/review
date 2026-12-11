@@ -141,7 +141,7 @@ func TestComplexityJSON(t *testing.T) {
 		Results struct {
 			Unavailable []string
 			Complexity  struct {
-				Functions  []struct {
+				Functions []struct {
 					Path, Status, Kind, Name string
 					Line                     int
 					Unmeasured               bool
