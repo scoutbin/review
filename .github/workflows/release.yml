@@ -1,0 +1,30 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, such as v1.2.3 or v1.2.3-rc.1
+        required: true
+        type: string
+      publish:
+        description: Publish the release and its channels. Off runs a dry run only
+        required: false
+        type: boolean
+        default: false
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: scoutbin/spine/.github/workflows/go-release.yml@21f2426d5c693949af4ba4f9ab80e76db70484b8 # v0.0.0-20261204184800-21f2426d5c69
+    with:
+      tag: ${{ inputs.tag }}
+      publish: ${{ inputs.publish }}
+      homebrew-tap-app-client-id: ${{ vars.HOMEBREW_TAP_APP_CLIENT_ID }}
+    secrets:
+      homebrew-tap-app-private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
+      chocolatey-api-key: ${{ secrets.CHOCOLATEY_API_KEY }}
