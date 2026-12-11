@@ -116,7 +116,7 @@ func pnpmLock(data []byte) ([]entry, error) {
 func flowMap(s string) map[string]string {
 	s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(s), "{"), "}")
 	m := map[string]string{}
-	for _, part := range strings.Split(s, ", ") {
+	for part := range strings.SplitSeq(s, ", ") {
 		if k, v, ok := strings.Cut(part, ": "); ok {
 			m[strings.TrimSpace(k)] = yamlScalar(v)
 		}

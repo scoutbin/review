@@ -7,7 +7,6 @@ package complexity
 import (
 	"bytes"
 	"slices"
-	"sort"
 
 	"github.com/scoutbin/syntax/engine"
 	"github.com/scoutbin/syntax/symbols"
@@ -355,5 +354,6 @@ func lineStarts(src []byte) []int {
 
 // lineOf returns the line, counting from 1, of a byte offset.
 func lineOf(starts []int, off int) int {
-	return sort.Search(len(starts), func(i int) bool { return starts[i] > off })
+	i, _ := slices.BinarySearch(starts, off+1)
+	return i
 }

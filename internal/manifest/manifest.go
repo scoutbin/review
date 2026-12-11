@@ -213,7 +213,7 @@ func specSource(spec string) string {
 		{[]string{"npm:"}, change.SourceAlias},
 		{[]string{"workspace:"}, change.SourceWorkspace},
 	} {
-		if slices.ContainsFunc(c.prefixes, func(p string) bool { return strings.HasPrefix(s, p) }) {
+		if hasPrefix(s, c.prefixes...) {
 			return c.source
 		}
 	}

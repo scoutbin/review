@@ -134,7 +134,7 @@ func isDash(s string) bool { return s == "-" || strings.HasPrefix(s, "- ") }
 
 // stripComment cuts a plain scalar at a comment, which is a # after a space.
 func stripComment(s string) string {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t') {
 			s = s[:i]
 			break
@@ -444,7 +444,7 @@ func splitKey(s string) (key, rest string, ok bool) {
 	case '[', '{', '&', '*', '!', '|', '>', '%', '@', '`', '#', '?':
 		return "", "", false
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		switch s[i] {
 		case ':':
 			if i+1 == len(s) || s[i+1] == ' ' || s[i+1] == '\t' {

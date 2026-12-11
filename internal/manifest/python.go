@@ -3,7 +3,6 @@ package manifest
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"slices"
 	"strings"
 
 	"github.com/scoutbin/review/internal/change"
@@ -53,7 +52,7 @@ func splitName(s string) (name, rest string, ok bool) {
 
 // stripComment drops a comment: a "#" at the start or after a blank.
 func stripComment(s string) string {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t') {
 			return s[:i]
 		}
@@ -83,8 +82,7 @@ func stripHashes(s string) string {
 // locates is whether a requirement line is a URL or a path, not a name.
 func locates(s string) bool {
 	s = strings.ToLower(s)
-	return strings.Contains(s, "://") || slices.ContainsFunc(
-		[]string{"git+", "git@", "file:", "./", "../", "/", "~/"}, func(p string) bool { return strings.HasPrefix(s, p) })
+	return strings.Contains(s, "://") || hasPrefix(s, "git+", "git@", "file:", "./", "../", "/", "~/")
 }
 
 // pythonSource tells where a URL or path of a requirement points.
@@ -155,7 +153,7 @@ func requirements(data []byte) ([]entry, error) {
 func logicalLines(s string) []string {
 	var out []string
 	var cur strings.Builder
-	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
 		if head, ok := strings.CutSuffix(line, `\`); ok {
 			cur.WriteString(head + " ")
 			continue

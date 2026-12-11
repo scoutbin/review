@@ -13,7 +13,7 @@ import (
 func goMod(data []byte) ([]entry, error) {
 	var out []entry
 	block := ""
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		code, comment, _ := strings.Cut(line, "//")
 		fields := strings.Fields(code)
 		for i, f := range fields {

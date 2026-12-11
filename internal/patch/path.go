@@ -47,7 +47,7 @@ func splitGitHeader(s string) (oldPath, newPath string) {
 		second, _ := unquote(strings.TrimPrefix(rest, " "))
 		return strings.TrimPrefix(first, "a/"), strings.TrimPrefix(second, "b/")
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] != ' ' {
 			continue
 		}
