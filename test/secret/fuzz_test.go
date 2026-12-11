@@ -44,8 +44,7 @@ func FuzzFind(f *testing.F) {
 }
 
 // TestAdversarialInputIsLinear scans 64 MiB lines made of the starts of every
-// detector and logs how long each takes. It asserts no time, the run only has
-// to end.
+// detector. Each scan must finish far below what a quadratic scan would take.
 func TestAdversarialInputIsLinear(t *testing.T) {
 	if testing.Short() {
 		t.Skip("scans 64 MiB per input")
@@ -58,7 +57,9 @@ func TestAdversarialInputIsLinear(t *testing.T) {
 	for _, unit := range units {
 		line := strings.Repeat(unit, size/len(unit)+1)[:size]
 		start := time.Now()
-		n := len(secret.Find(line))
-		t.Logf("%q: %v, %d matches", unit[:min(len(unit), 24)], time.Since(start).Round(time.Millisecond), n)
+		secret.Find(line)
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("%q took %s", unit[:min(len(unit), 24)], d)
+		}
 	}
 }
