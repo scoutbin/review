@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"fmt"
 	"os"
 
 	"github.com/scoutbin/review/internal/app"
@@ -14,5 +15,10 @@ var manifest []byte
 func main() {
 	env := spine.OSEnv()
 	env.OnUsageError = app.OnUsageError(env)
-	os.Exit(app.Run(spine.MustLoad(manifest), env, app.OSDeps(), os.Args[1:]))
+	deps, err := app.OSDeps()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		os.Exit(1)
+	}
+	os.Exit(app.Run(spine.MustLoad(manifest), env, deps, os.Args[1:]))
 }

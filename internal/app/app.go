@@ -45,11 +45,14 @@ type Deps struct {
 }
 
 // OSDeps returns the Deps of the real process.
-func OSDeps() Deps {
+func OSDeps() (Deps, error) {
 	info, err := os.Stdin.Stat()
 	piped := err == nil && (info.Mode().IsRegular() || info.Mode()&os.ModeNamedPipe != 0)
-	dir, _ := os.Getwd()
-	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir, CompiledDir: cache.Dir()}
+	dir, err := os.Getwd()
+	if err != nil {
+		return Deps{}, fmt.Errorf("working directory: %w", err)
+	}
+	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir, CompiledDir: cache.Dir()}, nil
 }
 
 type app struct {

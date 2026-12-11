@@ -147,9 +147,12 @@ var tables = func() map[string]table {
 	out := map[string]table{}
 	for id, s := range specs {
 		t := table{spec: s, roles: map[string]role{}, cases: map[string]caseSpec{}}
-		for r, kinds := range map[role][]string{branch: s.branch, loop: s.loop, catch: s.catch, ternary: s.ternary} {
-			for _, k := range kinds {
-				t.roles[k] = r
+		for _, rk := range []struct {
+			r     role
+			kinds []string
+		}{{branch, s.branch}, {loop, s.loop}, {catch, s.catch}, {ternary, s.ternary}} {
+			for _, k := range rk.kinds {
+				t.roles[k] = rk.r
 			}
 		}
 		for _, c := range s.cases {

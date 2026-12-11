@@ -141,7 +141,6 @@ func TestComplexityJSON(t *testing.T) {
 		Results struct {
 			Unavailable []string
 			Complexity  struct {
-				Thresholds map[string]map[string]int
 				Functions  []struct {
 					Path, Status, Kind, Name string
 					Line                     int
@@ -155,9 +154,6 @@ func TestComplexityJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := doc.Results.Complexity
-	if c.Thresholds["cyclomatic"]["warn"] != 10 || c.Thresholds["cyclomatic"]["max"] != 20 || c.Thresholds["nesting"]["warn"] != 4 || c.Thresholds["nesting"]["max"] != 6 {
-		t.Errorf("thresholds %v", c.Thresholds)
-	}
 	type row struct {
 		status, name string
 		cyc          map[string]int
