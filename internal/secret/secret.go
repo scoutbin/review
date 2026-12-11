@@ -271,6 +271,29 @@ func IsKeyEnd(line string) bool {
 	return strings.Contains(line, endMarker) && strings.Contains(line, "PRIVATE KEY")
 }
 
+// KeyBody reports whether line has the shape of a line inside a private key
+// block: base64 alone on its line. Full is set for a line as wide as PEM (64)
+// and OpenSSH (70) wrap theirs, without padding and with a character outside
+// hex, so that a hex digest is not taken for one.
+func KeyBody(line string) (body, full bool) {
+	s := strings.TrimSpace(line)
+	data := strings.TrimRight(s, "=")
+	if data == "" || len(s)-len(data) > 2 {
+		return false, false
+	}
+	hex := true
+	for _, c := range []byte(data) {
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c == '+', c == '/':
+			hex = false
+		default:
+			return false, false
+		}
+	}
+	return true, !hex && len(s) == len(data) && (len(s) == 64 || len(s) == 70)
+}
+
 // Placeholder is what stands for a credential in a masked line.
 func Placeholder(detector string) string { return "[redacted " + detector + "]" }
 

@@ -226,6 +226,55 @@ func TestMaskedDiffKeepsItsLineNumbers(t *testing.T) {
 	}
 }
 
+func TestKeyBodyOutOfSightOfItsHeaderIsMasked(t *testing.T) {
+	body := make([]string, 10)
+	for i := range body {
+		body[i] = cycle(b64Chars[i:], 64)
+	}
+	key := func(middle, tail string) string {
+		lines := slices.Concat([]string{keyHeader}, body[:5], []string{middle}, body[6:], []string{tail, keyEnd})
+		return strings.Join(lines, "\n") + "\n"
+	}
+	tail, editedTail := cycle(b64Chars[3:], 40)+"==", cycle(b64Chars[7:], 40)+"=="
+	edited := cycle(b64Chars[20:], 64)
+	digest := strings.Repeat("0123456789abcdef", 4)
+	testcases := []struct {
+		name       string
+		base, head string
+		// leaks are the strings that no output may hold, and shown the ones
+		// the diff must keep.
+		leaks, shown []string
+	}{
+		{"edited middle line", key(body[5], tail), key(edited, tail),
+			[]string{body[4], body[5], body[6], edited}, nil},
+		{"edited last line", key(body[5], tail), key(body[5], editedTail),
+			[]string{body[9], tail, editedTail}, []string{keyEnd}},
+		{"hex digest", "a\n" + digest + "\nb\n", "a\n" + digest + "\nc\n",
+			nil, []string{digest}},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRepo(t, "main")
+			r.write("deploy/identity", tc.base)
+			r.commit("c1")
+			r.write("deploy/identity", tc.head)
+			outs := secretOutputs(t, func(args ...string) result { return r.run(t, append(args, "--uncommitted")...) })
+			for cmd, out := range outs {
+				for _, leak := range tc.leaks {
+					if strings.Contains(out, leak) {
+						t.Errorf("%s has the key line %q:\n%s", cmd, leak, out)
+					}
+				}
+			}
+			for _, want := range tc.shown {
+				if !strings.Contains(outs["diff"], want) {
+					t.Errorf("diff lacks %q:\n%s", want, outs["diff"])
+				}
+			}
+		})
+	}
+}
+
 func TestUntrackedFileSecret(t *testing.T) {
 	r := newRepo(t, "main")
 	r.write("main.go", "package a\n")

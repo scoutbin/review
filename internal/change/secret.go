@@ -33,14 +33,16 @@ type masker struct {
 	limit    int
 	over     int
 	inKey    bool
+	inBody   bool
 	contexts map[*patch.Context]*patch.Context
 }
 
 // maskSecrets returns f with every credential masked in its lines, its
 // context lines and its hunk headers, and the credentials found on its added
 // lines. A private key header that stands alone masks the lines below it up to
-// the end of the key. It keeps at most limit findings and counts the rest in
-// over.
+// the end of the key. A key line out of sight of its header is masked by its
+// shape, so a diff that edits a key in the middle shows none of it. It keeps
+// at most limit findings and counts the rest in over.
 func maskSecrets(f patch.File, limit int) (file patch.File, found []Secret, over int) {
 	m := masker{file: f, test: IsTest(f.Path), limit: limit}
 	var hunks []patch.Hunk
@@ -59,7 +61,7 @@ func maskSecrets(f patch.File, limit int) (file patch.File, found []Secret, over
 }
 
 func (m *masker) hunk(h patch.Hunk) (patch.Hunk, bool) {
-	m.inKey, m.contexts = false, map[*patch.Context]*patch.Context{}
+	m.inKey, m.inBody, m.contexts = false, false, map[*patch.Context]*patch.Context{}
 	var lines []patch.Line
 	for i, l := range h.Lines {
 		masked := l
@@ -109,6 +111,13 @@ func (m *masker) text(s string, added bool, num int) string {
 		}
 		return s
 	}
+	// A full width key line starts a body, and a shorter one after it is the
+	// padded last line.
+	if body, full := secret.KeyBody(s); full || body && m.inBody {
+		m.inBody = true
+		return secret.Placeholder(secret.PrivateKey)
+	}
+	m.inBody = false
 	ms := secret.Find(s)
 	if len(ms) == 0 {
 		return s
