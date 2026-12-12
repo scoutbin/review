@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/scoutbin/review/internal/analyze"
 	"github.com/scoutbin/review/internal/cache"
@@ -42,7 +43,15 @@ type Deps struct {
 	// CompiledDir keeps the compiled grammars between calls. It is created
 	// and checked to be private to the user. Empty compiles them in memory.
 	CompiledDir string
+	// Timeout is how long the git commands and the analysis of a repository
+	// may take together. Zero sets no limit.
+	Timeout time.Duration
 }
+
+// runTimeout is how long a call may spend on a repository. A diff of the
+// largest accepted change takes seconds, so the limit only cuts off a git that
+// hangs, on a stalled network file system or a lock that is never released.
+const runTimeout = 5 * time.Minute
 
 // OSDeps returns the Deps of the real process.
 func OSDeps() (Deps, error) {
@@ -52,7 +61,7 @@ func OSDeps() (Deps, error) {
 	if err != nil {
 		return Deps{}, fmt.Errorf("working directory: %w", err)
 	}
-	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir, CompiledDir: cache.Dir()}, nil
+	return Deps{Stdin: os.Stdin, StdinPatch: piped, Dir: dir, CompiledDir: cache.Dir(), Timeout: runTimeout}, nil
 }
 
 type app struct {
@@ -181,20 +190,22 @@ func (a *app) load(c *cli.Context) (change.Change, source, error) {
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
+	ctx, cancel := a.runContext()
+	defer cancel()
 	var r git.Range
 	if scope != "" {
-		r, err = repo.Local(scope)
+		r, err = repo.Local(ctx, scope)
 	} else {
-		r, err = repo.Resolve(rng)
+		r, err = repo.Resolve(ctx, rng)
 	}
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
-	loaded, err := repo.Load(r)
+	loaded, err := repo.Load(ctx, r)
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
-	ch, err := a.analyzeRange(repo, r, change.New(loaded.Files, loaded.Marks))
+	ch, err := a.analyzeRange(ctx, repo, r, change.New(loaded.Files, loaded.Marks))
 	if err != nil {
 		return change.Change{}, source{}, gitFailure(err)
 	}
@@ -202,18 +213,25 @@ func (a *app) load(c *cli.Context) (change.Change, source, error) {
 	return ch, source{out.Header(), out}, nil
 }
 
+// runContext ends when the time limit of a call on a repository is over.
+func (a *app) runContext() (context.Context, context.CancelFunc) {
+	if a.deps.Timeout <= 0 {
+		return context.WithCancel(context.Background())
+	}
+	return context.WithTimeoutCause(context.Background(), a.deps.Timeout, fmt.Errorf("timed out after %s", a.deps.Timeout))
+}
+
 // analyzeRange groups the changes of a range by symbol.
-func (a *app) analyzeRange(repo git.Repo, r git.Range, ch change.Change) (change.Change, error) {
+func (a *app) analyzeRange(ctx context.Context, repo git.Repo, r git.Range, ch change.Change) (change.Change, error) {
 	if len(ch.Files) == 0 && len(ch.Sensitive) == 0 {
 		return ch, nil
 	}
-	src, err := repo.OpenSources(r)
+	src, err := repo.OpenSources(ctx, r)
 	if err != nil {
 		return ch, err
 	}
-	ctx := context.Background()
 	eng := engine.New(ctx, a.compiledDir())
-	defer eng.Close(ctx)
+	defer eng.Close(context.WithoutCancel(ctx))
 	ch, err = analyze.Run(ctx, eng, src, ch)
 	if cerr := src.Close(); err == nil {
 		err = cerr

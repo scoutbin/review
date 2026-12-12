@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,14 +33,14 @@ type Change struct {
 // Load reads the diff of a range. With the working tree it adds the untracked
 // files that are not ignored, as added files. It never writes to the
 // repository.
-func (r Repo) Load(rng Range) (Change, error) {
+func (r Repo) Load(ctx context.Context, rng Range) (Change, error) {
 	attrBase := rng.Base
 	if rng.Scope == ScopeUnstaged {
 		attrBase = rng.Head
 	}
 	r.attrSource = attrBase
 	if attrBase == "" {
-		tree, err := r.emptyTree()
+		tree, err := r.emptyTree(ctx)
 		if err != nil {
 			return Change{}, err
 		}
@@ -50,7 +51,7 @@ func (r Repo) Load(rng Range) (Change, error) {
 		args = append(args, "--cached")
 	}
 	if rng.Scope != ScopeUnstaged {
-		base, err := r.diffBase(rng)
+		base, err := r.diffBase(ctx, rng)
 		if err != nil {
 			return Change{}, err
 		}
@@ -59,7 +60,7 @@ func (r Repo) Load(rng Range) (Change, error) {
 	if rng.Scope == ScopeCommits {
 		args = append(args, rng.Head)
 	}
-	out, err := r.git("", append(args, "--")...)
+	out, err := r.git(ctx, "", append(args, "--")...)
 	if err != nil {
 		return Change{}, err
 	}
@@ -68,37 +69,37 @@ func (r Repo) Load(rng Range) (Change, error) {
 		return Change{}, fail(KindGit, "git diff: %v", err)
 	}
 	c := Change{Files: files, Marks: map[string]string{}}
-	if err := r.markLarge(c, rng.WorkingTree()); err != nil {
+	if err := r.markLarge(ctx, c, rng.WorkingTree()); err != nil {
 		return Change{}, err
 	}
 	if rng.WorkingTree() {
-		if err := r.addUntracked(&c); err != nil {
+		if err := r.addUntracked(ctx, &c); err != nil {
 			return Change{}, err
 		}
 	}
 	if attrBase == "" {
 		return c, nil
 	}
-	return c, r.markAttributes(c)
+	return c, r.markAttributes(ctx, c)
 }
 
 // diffBase is the base of a range as git names it. Without a base commit it
 // is the empty tree, which git computes without writing it.
-func (r Repo) diffBase(rng Range) (string, error) {
+func (r Repo) diffBase(ctx context.Context, rng Range) (string, error) {
 	if rng.Base != "" {
 		return rng.Base, nil
 	}
-	return r.emptyTree()
+	return r.emptyTree(ctx)
 }
 
-func (r Repo) emptyTree() (string, error) {
-	out, err := r.git("", "hash-object", "-t", "tree", os.DevNull)
+func (r Repo) emptyTree(ctx context.Context) (string, error) {
+	out, err := r.git(ctx, "", "hash-object", "-t", "tree", os.DevNull)
 	return strings.TrimSpace(string(out)), err
 }
 
 // markLarge marks the files over change.MaxSize. A file of the working tree is
 // measured on disk, any other by its object.
-func (r Repo) markLarge(c Change, workingTree bool) error {
+func (r Repo) markLarge(ctx context.Context, c Change, workingTree bool) error {
 	var paths, oids []string
 	for _, f := range c.Files {
 		deleted := f.Status == patch.Deleted
@@ -119,7 +120,7 @@ func (r Repo) markLarge(c Change, workingTree bool) error {
 	if len(oids) == 0 {
 		return nil
 	}
-	out, err := r.git(strings.Join(oids, "\n")+"\n", "cat-file", "--batch-check")
+	out, err := r.git(ctx, strings.Join(oids, "\n")+"\n", "cat-file", "--batch-check")
 	if err != nil {
 		return err
 	}
@@ -137,8 +138,8 @@ func (r Repo) markLarge(c Change, workingTree bool) error {
 
 // addUntracked appends the untracked files that are not ignored. Only the
 // first change.MaxFiles are read, the rest are marked large unread.
-func (r Repo) addUntracked(c *Change) error {
-	out, err := r.git("", "ls-files", "--others", "--exclude-standard", "-z")
+func (r Repo) addUntracked(ctx context.Context, c *Change) error {
+	out, err := r.git(ctx, "", "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return err
 	}
@@ -217,7 +218,7 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 // markAttributes marks the files that .gitattributes calls generated or
 // vendored, as the base commit has it. The change under review cannot mark
 // its own paths.
-func (r Repo) markAttributes(c Change) error {
+func (r Repo) markAttributes(ctx context.Context, c Change) error {
 	if len(c.Files) == 0 {
 		return nil
 	}
@@ -225,7 +226,7 @@ func (r Repo) markAttributes(c Change) error {
 	for _, f := range c.Files {
 		in.WriteString(f.Path + "\x00")
 	}
-	out, err := r.git(in.String(), "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored")
+	out, err := r.git(ctx, in.String(), "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored")
 	if err != nil {
 		return err
 	}

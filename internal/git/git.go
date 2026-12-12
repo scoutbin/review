@@ -5,6 +5,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,10 +14,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // maxOutput is the most a git command may write.
 const maxOutput = 64 << 20
+
+// waitDelay is how long a killed git may keep its pipes open before they are
+// closed under it, as when a child of git holds them.
+const waitDelay = 2 * time.Second
 
 // Kind says what went wrong, so a caller can pick its exit message.
 type Kind string
@@ -149,12 +155,19 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// run executes git with args after the pinned ones and returns its stdout.
-// stdin is empty for most commands.
-func (r Repo) run(stdin string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append(pinned(), args...)...)
+// command prepares git with args after the pinned ones. ctx ending kills it.
+func (r Repo) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append(pinned(), args...)...)
 	cmd.Dir = r.Dir
 	cmd.Env = r.env()
+	cmd.WaitDelay = waitDelay
+	return cmd
+}
+
+// run executes git with args after the pinned ones and returns its stdout.
+// stdin is empty for most commands.
+func (r Repo) run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+	cmd := r.command(ctx, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -165,6 +178,9 @@ func (r Repo) run(stdin string, args ...string) ([]byte, error) {
 		name += " " + args[0]
 	}
 	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, fail(KindGit, "%s: %v", name, context.Cause(ctx))
+	}
 	if out.over {
 		return nil, fail(KindGit, "%s: output is over %d MiB, use a narrower range", name, maxOutput>>20)
 	}
@@ -184,8 +200,8 @@ func (r Repo) run(stdin string, args ...string) ([]byte, error) {
 }
 
 // git is run for commands whose failure is a failure of git.
-func (r Repo) git(stdin string, args ...string) ([]byte, error) {
-	out, err := r.run(stdin, args...)
+func (r Repo) git(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+	out, err := r.run(ctx, stdin, args...)
 	var exit *exitError
 	if errors.As(err, &exit) {
 		return nil, fail(KindGit, "%s", exit.msg)

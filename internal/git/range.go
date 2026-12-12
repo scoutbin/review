@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"strings"
 )
@@ -43,8 +44,8 @@ func (r Range) WorkingTree() bool { return r.Scope.WorkingTree() }
 
 // Local returns the range of local work for a scope that is not a commit
 // range. A repository without commits has no HEAD, and its base is empty.
-func (r Repo) Local(scope Scope) (Range, error) {
-	head, err := r.commit("HEAD")
+func (r Repo) Local(ctx context.Context, scope Scope) (Range, error) {
+	head, err := r.commit(ctx, "HEAD")
 	if isKind(err, KindRange) {
 		head, err = "", nil
 	}
@@ -61,33 +62,33 @@ func (r Repo) Local(scope Scope) (Range, error) {
 // Resolve turns a range argument into SHAs. An empty arg is the merge base of
 // HEAD and the default branch up to the working tree. A..B compares two
 // commits and A...B starts at their merge base.
-func (r Repo) Resolve(arg string) (Range, error) {
+func (r Repo) Resolve(ctx context.Context, arg string) (Range, error) {
 	if arg == "" {
-		head, err := r.commit("HEAD")
+		head, err := r.commit(ctx, "HEAD")
 		if err != nil {
 			return Range{}, err
 		}
-		def, err := r.defaultBranch()
+		def, err := r.defaultBranch(ctx)
 		if err != nil {
 			return Range{}, err
 		}
-		base, err := r.mergeBase(def, head)
+		base, err := r.mergeBase(ctx, def, head)
 		return Range{Scope: ScopeBranch, Base: base, Head: head}, err
 	}
 	left, right, threeDot, err := splitRange(arg)
 	if err != nil {
 		return Range{}, err
 	}
-	base, err := r.commit(left)
+	base, err := r.commit(ctx, left)
 	if err != nil {
 		return Range{}, err
 	}
-	head, err := r.commit(right)
+	head, err := r.commit(ctx, right)
 	if err != nil {
 		return Range{}, err
 	}
 	if threeDot {
-		base, err = r.mergeBase(base, head)
+		base, err = r.mergeBase(ctx, base, head)
 	}
 	return Range{Scope: ScopeCommits, Base: base, Head: head}, err
 }
@@ -109,8 +110,8 @@ func splitRange(arg string) (left, right string, threeDot bool, err error) {
 
 // commit resolves ref to the SHA of a commit. A ref that starts with - is a
 // ref, never an option.
-func (r Repo) commit(ref string) (string, error) {
-	out, err := r.run("", "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+func (r Repo) commit(ctx context.Context, ref string) (string, error) {
+	out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
 	var exit *exitError
 	switch {
 	case errors.As(err, &exit) && exit.code == 1:
@@ -125,15 +126,15 @@ func (r Repo) commit(ref string) (string, error) {
 
 // defaultBranch is the commit of the branch refs/remotes/origin/HEAD points
 // to, else of main or master, locally or on origin.
-func (r Repo) defaultBranch() (string, error) {
-	if out, err := r.run("", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
-		sha, err := r.commit(strings.TrimSpace(string(out)))
+func (r Repo) defaultBranch(ctx context.Context) (string, error) {
+	if out, err := r.run(ctx, "", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		sha, err := r.commit(ctx, strings.TrimSpace(string(out)))
 		if err == nil || !isKind(err, KindRange) {
 			return sha, err
 		}
 	}
 	for _, ref := range []string{"refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master"} {
-		sha, err := r.commit(ref)
+		sha, err := r.commit(ctx, ref)
 		if err == nil || !isKind(err, KindRange) {
 			return sha, err
 		}
@@ -142,8 +143,8 @@ func (r Repo) defaultBranch() (string, error) {
 }
 
 // mergeBase is the best common ancestor of two commits.
-func (r Repo) mergeBase(a, b string) (string, error) {
-	out, err := r.run("", "merge-base", "--end-of-options", a, b)
+func (r Repo) mergeBase(ctx context.Context, a, b string) (string, error) {
+	out, err := r.run(ctx, "", "merge-base", "--end-of-options", a, b)
 	var exit *exitError
 	switch {
 	case errors.As(err, &exit) && exit.code == 1:
