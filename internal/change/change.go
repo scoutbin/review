@@ -19,6 +19,10 @@ const (
 	MaxLine  = 4 << 10
 	MaxSize  = 1 << 20
 	MaxFiles = 5000
+	// MaxTotalSize and MaxTotalLines bound what the untracked files of a
+	// working tree add together. A file past them is skipped unread, as large.
+	MaxTotalSize  = 32 << 20
+	MaxTotalLines = 1 << 20
 )
 
 // Reasons a file is skipped.

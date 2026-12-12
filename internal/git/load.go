@@ -143,11 +143,12 @@ func (r Repo) addUntracked(ctx context.Context, c *Change) error {
 	if err != nil {
 		return err
 	}
+	left := budget{bytes: change.MaxTotalSize, lines: change.MaxTotalLines}
 	for i, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
 		if p == "" {
 			continue
 		}
-		f, large, ok := r.untracked(p, i < change.MaxFiles)
+		f, large, ok := r.untracked(p, i < change.MaxFiles, &left)
 		if !ok {
 			continue
 		}
@@ -159,11 +160,14 @@ func (r Repo) addUntracked(ctx context.Context, c *Change) error {
 	return nil
 }
 
+// budget is what the untracked files may still add up to.
+type budget struct{ bytes, lines int }
+
 // untracked reads a file as an added file. A symlink is shown as its target
 // and is never followed. It reports large for a file that is too large to be
 // read, and false for what is not a file or a link, such as a nested
 // repository.
-func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
+func (r Repo) untracked(p string, read bool, left *budget) (f patch.File, large, ok bool) {
 	f = patch.File{Path: p, Status: patch.Added, Untracked: true, NewMode: "100644"}
 	full := r.abs(p)
 	fi, err := os.Lstat(full)
@@ -183,7 +187,7 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 		if fi.Mode()&0o111 != 0 {
 			f.NewMode = patch.ExecMode
 		}
-		if !read || fi.Size() > change.MaxSize {
+		if !read || fi.Size() > min(change.MaxSize, int64(left.bytes)) {
 			return f, true, true
 		}
 		file, err := os.Open(full)
@@ -197,6 +201,7 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 		if len(data) > change.MaxSize {
 			return f, true, true
 		}
+		left.bytes -= len(data)
 	default:
 		return f, false, false
 	}
@@ -205,6 +210,11 @@ func (r Repo) untracked(p string, read bool) (f patch.File, large, ok bool) {
 		return f, false, true
 	}
 	if len(data) > 0 {
+		lines := bytes.Count(data, []byte{'\n'}) + 1
+		if lines > left.lines {
+			return f, true, true
+		}
+		left.lines -= lines
 		h := patch.Hunk{NewStart: 1}
 		for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
 			h.Lines = append(h.Lines, patch.Line{Added: true, Num: i + 1, Text: strings.TrimSuffix(line, "\r")})
