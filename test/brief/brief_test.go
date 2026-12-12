@@ -100,7 +100,7 @@ func TestDeletedFilesLeaveTheFacts(t *testing.T) {
 
 func TestPatchFacts(t *testing.T) {
 	hunk := func(ctx string, n int) patch.Hunk {
-		return patch.Hunk{Context: ctx, Lines: make([]patch.Line, n)}
+		return patch.Hunk{Context: ctx, Lines: slices.Repeat([]patch.Line{{Text: "x"}}, n)}
 	}
 	big := file("big.go", patch.Modified, 9)
 	big.Hunks = []patch.Hunk{hunk("func Big()", 4), hunk("func Big()", 3), hunk("func Small()", 2)}

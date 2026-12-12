@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/scoutbin/review/internal/change"
 	"github.com/scoutbin/review/internal/complexity"
@@ -133,9 +134,9 @@ func Range(c change.Change) []Fact {
 				facts = append(facts, fact)
 			}
 		}
-		if c.Analyzed && !f.Parsed && f.Added+f.Removed > 0 && !isSensitive[f.Path] {
-			facts = append(facts, Fact{Kind: Unparsed, Path: f.Path, Size: f.Added + f.Removed,
-				Detail: lines(f.Added+f.Removed) + " changed, not parsed"})
+		if size, formatting := changedSize(f); c.Analyzed && !f.Parsed && size > 0 && !isSensitive[f.Path] {
+			facts = append(facts, Fact{Kind: Unparsed, Path: f.Path, Size: size,
+				Detail: changedDetail(f, formatting) + ", not parsed"})
 		}
 	}
 	facts = append(facts, untested(c)...)
@@ -158,11 +159,12 @@ func Patch(c change.Change) []Fact {
 		if f.Status == patch.Deleted {
 			continue
 		}
-		if f.Added+f.Removed == 0 {
+		size, formatting := changedSize(f)
+		if size == 0 {
 			continue
 		}
-		files = append(files, Fact{Kind: LargeFile, Path: f.Path, Size: f.Added + f.Removed,
-			Detail: lines(f.Added+f.Removed) + " changed"})
+		files = append(files, Fact{Kind: LargeFile, Path: f.Path, Size: size,
+			Detail: changedDetail(f, formatting)})
 		for _, h := range f.Hunks {
 			if fn := strings.TrimSpace(h.Context); fn != "" {
 				sizes[key{f.Path, fn}] += len(h.Lines)
@@ -566,6 +568,110 @@ func sorted(facts []Fact) []Fact {
 			cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Symbol, b.Symbol), cmp.Compare(a.Detail, b.Detail))
 	})
 	return facts
+}
+
+// changedSize returns the changed lines of f that are not formatting only,
+// and the number of lines that are.
+func changedSize(f change.File) (size, formatting int) {
+	formatting = formattingOnly(f.Path, f.Hunks)
+	return f.Added + f.Removed - formatting, formatting
+}
+
+func changedDetail(f change.File, formatting int) string {
+	d := lines(f.Added+f.Removed) + " changed"
+	if formatting > 0 {
+		d += ", " + strconv.Itoa(formatting) + " formatting only"
+	}
+	return d
+}
+
+// formattingOnly counts the changed lines that cancel against a line of the
+// same run with the same key: all of a run whose keys read the same joined,
+// else the removed and added lines with equal keys one to one. A run of only
+// removed or only added lines has its blank lines counted.
+func formattingOnly(file string, hunks []patch.Hunk) int {
+	md := isMarkdown(file)
+	n := 0
+	for _, h := range hunks {
+		for i := 0; i < len(h.Lines); {
+			j := i + 1
+			for j < len(h.Lines) && !h.Lines[j].Start {
+				j++
+			}
+			n += runFormatting(h.Lines[i:j], md)
+			i = j
+		}
+	}
+	return n
+}
+
+func runFormatting(run []patch.Line, md bool) int {
+	var removed, added []string
+	var rj, aj strings.Builder
+	for _, l := range run {
+		k := lineKey(l.Text, md)
+		if l.Added {
+			added = append(added, k)
+			aj.WriteString(k)
+		} else {
+			removed = append(removed, k)
+			rj.WriteString(k)
+		}
+	}
+	if len(removed) == 0 || len(added) == 0 {
+		n := 0
+		for _, k := range append(removed, added...) {
+			if k == "" {
+				n++
+			}
+		}
+		return n
+	}
+	if rj.String() == aj.String() {
+		return len(run)
+	}
+	pending := map[string]int{}
+	for _, k := range removed {
+		pending[k]++
+	}
+	n := 0
+	for _, k := range added {
+		if pending[k] > 0 {
+			pending[k]--
+			n += 2
+		}
+	}
+	return n
+}
+
+// lineKey is a line without whitespace. In Markdown a table separator row
+// also has each run of hyphens collapsed, so its alignment colons still count.
+func lineKey(s string, md bool) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			b.WriteRune(r)
+		}
+	}
+	k := b.String()
+	if !md || !strings.Contains(k, "-") || !strings.Contains(k, "|") || strings.Trim(k, "|:-") != "" {
+		return k
+	}
+	b.Reset()
+	for i := 0; i < len(k); i++ {
+		if k[i] != '-' || i == 0 || k[i-1] != '-' {
+			b.WriteByte(k[i])
+		}
+	}
+	return b.String()
+}
+
+func isMarkdown(file string) bool {
+	switch strings.ToLower(path.Ext(file)) {
+	case ".md", ".markdown", ".mdx":
+		return true
+	}
+	return false
 }
 
 func lines(n int) string {
