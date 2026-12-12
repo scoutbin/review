@@ -88,9 +88,16 @@ var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@
 
 const devNull = "/dev/null"
 
+// MaxLines is the most hunk lines a patch may have. Memory grows with the
+// lines, not the bytes: a 64 MiB patch of two-byte lines would take gigabytes.
+// A patch of ordinary lines of that size has about two million.
+const MaxLines = 1 << 22
+
 type parser struct {
 	rest string
 	line int
+	// hunkLines counts the lines read inside hunks.
+	hunkLines int
 
 	files []File
 	cur   *File
@@ -246,6 +253,9 @@ func (p *parser) hunk(line string) error {
 		l, ok := p.next()
 		if !ok {
 			return fmt.Errorf("line %d: hunk ends early", p.line)
+		}
+		if p.hunkLines++; p.hunkLines > MaxLines {
+			return fmt.Errorf("patch is over %d lines, use a narrower range", MaxLines)
 		}
 		kind := byte(' ')
 		if l != "" {

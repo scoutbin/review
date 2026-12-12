@@ -1,6 +1,7 @@
 package patch_test
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -359,6 +360,31 @@ func TestParseKeepsTheContextLineNearestEachRun(t *testing.T) {
 			}
 			if !reflect.DeepEqual(h.Lines, tc.wantLines) {
 				t.Errorf("got  %+v\nwant %+v", h.Lines, tc.wantLines)
+			}
+		})
+	}
+}
+
+func TestParseRejectsPatchesOverTheLineCap(t *testing.T) {
+	header := "diff --git a/f b/f\n--- a/f\n+++ b/f\n"
+	testcases := []struct {
+		name string
+		body func(n int) string
+	}{
+		{"added lines", func(n int) string { return fmt.Sprintf("@@ -0,0 +1,%d @@\n", n) + strings.Repeat("+\n", n) }},
+		{"context lines", func(n int) string { return fmt.Sprintf("@@ -1,%d +1,%d @@\n", n, n) + strings.Repeat(" \n", n) }},
+		{"lines over several hunks", func(n int) string {
+			return strings.Repeat("@@ -1 +1 @@\n-\n+\n", (n+1)/2)
+		}},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := patch.Parse(header + tc.body(patch.MaxLines)); err != nil {
+				t.Fatalf("a patch at the cap failed: %v", err)
+			}
+			_, err := patch.Parse(header + tc.body(patch.MaxLines+1))
+			if err == nil || !strings.Contains(err.Error(), "patch is over") {
+				t.Errorf("error = %v", err)
 			}
 		})
 	}
