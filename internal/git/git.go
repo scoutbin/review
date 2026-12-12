@@ -4,7 +4,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -140,7 +139,7 @@ func (e *exitError) Error() string { return e.msg }
 
 // capped keeps what it is written, up to max bytes.
 type capped struct {
-	buf  bytes.Buffer
+	buf  strings.Builder
 	max  int
 	over bool
 }
@@ -166,7 +165,7 @@ func (r Repo) command(ctx context.Context, args ...string) *exec.Cmd {
 
 // run executes git with args after the pinned ones and returns its stdout.
 // stdin is empty for most commands.
-func (r Repo) run(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+func (r Repo) run(ctx context.Context, stdin string, args ...string) (string, error) {
 	cmd := r.command(ctx, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -179,13 +178,13 @@ func (r Repo) run(ctx context.Context, stdin string, args ...string) ([]byte, er
 	}
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return nil, fail(KindGit, "%s: %v", name, context.Cause(ctx))
+		return "", fail(KindGit, "%s: %v", name, context.Cause(ctx))
 	}
 	if out.over {
-		return nil, fail(KindGit, "%s: output is over %d MiB, use a narrower range", name, maxOutput>>20)
+		return "", fail(KindGit, "%s: output is over %d MiB, use a narrower range", name, maxOutput>>20)
 	}
 	if err == nil {
-		return out.buf.Bytes(), nil
+		return out.buf.String(), nil
 	}
 	msg, _, _ := strings.Cut(strings.TrimSpace(stderr.buf.String()), "\n")
 	if msg == "" {
@@ -196,15 +195,15 @@ func (r Repo) run(ctx context.Context, stdin string, args ...string) ([]byte, er
 	if errors.As(err, &exit) {
 		code = exit.ExitCode()
 	}
-	return nil, &exitError{code: code, msg: name + ": " + msg}
+	return "", &exitError{code: code, msg: name + ": " + msg}
 }
 
 // git is run for commands whose failure is a failure of git.
-func (r Repo) git(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+func (r Repo) git(ctx context.Context, stdin string, args ...string) (string, error) {
 	out, err := r.run(ctx, stdin, args...)
 	var exit *exitError
 	if errors.As(err, &exit) {
-		return nil, fail(KindGit, "%s", exit.msg)
+		return "", fail(KindGit, "%s", exit.msg)
 	}
 	return out, err
 }

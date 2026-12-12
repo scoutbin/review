@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/scoutbin/review/internal/analyze"
@@ -255,14 +256,15 @@ func (a *app) compiledDir() string {
 
 // loadPatch reads the patch on stdin.
 func (a *app) loadPatch() (change.Change, error) {
-	data, err := io.ReadAll(io.LimitReader(a.deps.Stdin, maxInput+1))
+	var data strings.Builder
+	_, err := io.Copy(&data, io.LimitReader(a.deps.Stdin, maxInput+1))
 	if err != nil {
 		return change.Change{}, &failure{code: output.CodeInput, msg: fmt.Sprintf("read stdin: %v", err)}
 	}
-	if len(data) > maxInput {
+	if data.Len() > maxInput {
 		return change.Change{}, &failure{code: output.CodeInput, msg: fmt.Sprintf("patch is over %d MiB", maxInput>>20)}
 	}
-	files, err := patch.Parse(string(data))
+	files, err := patch.Parse(data.String())
 	if err != nil {
 		return change.Change{}, &failure{code: output.CodeInput, msg: err.Error()}
 	}

@@ -64,7 +64,7 @@ func (r Repo) Load(ctx context.Context, rng Range) (Change, error) {
 	if err != nil {
 		return Change{}, err
 	}
-	files, err := patch.Parse(string(out))
+	files, err := patch.Parse(out)
 	if err != nil {
 		return Change{}, fail(KindGit, "git diff: %v", err)
 	}
@@ -94,7 +94,7 @@ func (r Repo) diffBase(ctx context.Context, rng Range) (string, error) {
 
 func (r Repo) emptyTree(ctx context.Context) (string, error) {
 	out, err := r.git(ctx, "", "hash-object", "-t", "tree", os.DevNull)
-	return strings.TrimSpace(string(out)), err
+	return strings.TrimSpace(out), err
 }
 
 // markLarge marks the files over change.MaxSize. A file of the working tree is
@@ -124,7 +124,7 @@ func (r Repo) markLarge(ctx context.Context, c Change, workingTree bool) error {
 	if err != nil {
 		return err
 	}
-	for i, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+	for i, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 3 || i >= len(paths) {
 			continue
@@ -143,7 +143,7 @@ func (r Repo) addUntracked(ctx context.Context, c *Change) error {
 	if err != nil {
 		return err
 	}
-	for i, p := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+	for i, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
 		if p == "" {
 			continue
 		}
@@ -230,7 +230,7 @@ func (r Repo) markAttributes(ctx context.Context, c Change) error {
 	if err != nil {
 		return err
 	}
-	fields := strings.Split(string(out), "\x00")
+	fields := strings.Split(out, "\x00")
 	for i := 0; i+2 < len(fields); i += 3 {
 		p, attr, value := fields[i], fields[i+1], fields[i+2]
 		if value != "set" && value != "true" {

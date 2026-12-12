@@ -121,14 +121,14 @@ func (r Repo) commit(ctx context.Context, ref string) (string, error) {
 	case err != nil:
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(out), nil
 }
 
 // defaultBranch is the commit of the branch refs/remotes/origin/HEAD points
 // to, else of main or master, locally or on origin.
 func (r Repo) defaultBranch(ctx context.Context) (string, error) {
 	if out, err := r.run(ctx, "", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
-		sha, err := r.commit(ctx, strings.TrimSpace(string(out)))
+		sha, err := r.commit(ctx, strings.TrimSpace(out))
 		if err == nil || !isKind(err, KindRange) {
 			return sha, err
 		}
@@ -154,5 +154,5 @@ func (r Repo) mergeBase(ctx context.Context, a, b string) (string, error) {
 	case err != nil:
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(out), nil
 }
