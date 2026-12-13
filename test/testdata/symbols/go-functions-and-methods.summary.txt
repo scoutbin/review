@@ -19,3 +19,4 @@ complexity: 7 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max
   added function a.go:13 Add()  cyclomatic 1, nesting 0 (added)
   modified method a.go:17 Store.Get(id string) string  cyclomatic 1 -> 1, nesting 0 -> 0
   added method a.go:21 Store.Put(id string)  cyclomatic 1, nesting 0 (added)
+next: review diff HEAD~1..HEAD for the changed lines

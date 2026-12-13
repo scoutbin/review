@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -17,6 +18,14 @@ import (
 )
 
 const manifest = `{"name":"review","repo":"scoutbin/review","summary":"Deterministic facts about a change for reviewers","license":"Apache-2.0"}`
+
+// columns collapses the padding between the columns of the look at list, which
+// depends on the other rows.
+func columns(s string) string {
+	return paddedColumns.ReplaceAllString(s, "$1  ")
+}
+
+var paddedColumns = regexp.MustCompile(`(\S) {2,}`)
 
 type result struct {
 	code   int

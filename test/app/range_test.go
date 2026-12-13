@@ -146,7 +146,6 @@ sensitive: none
 secrets: none
 complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
-next: review diff for the changed lines
 modified:
   gen/keep.txt +1 -1
 added:
@@ -158,6 +157,7 @@ renamed:
 symbols: 0 changed
 api changes: 0
 complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
+next: review diff main..feature for the changed lines
 `},
 		{"three dots start at the merge base", []string{"summary", "--all", "main...feature"}, 0, `review <base>..<feature>
 3 files, 0 symbols changed (0 added, 0 removed, 0 modified), skipped: 1 generated, 1 vendored, 1 large
@@ -173,7 +173,6 @@ sensitive: none
 secrets: none
 complexity: no functions changed
 unparsed: 1 file, shown as plain hunks in diff
-next: review diff for the changed lines
 modified:
   gen/keep.txt +1 -1
 added:
@@ -183,18 +182,19 @@ renamed:
 symbols: 0 changed
 api changes: 0
 complexity: 0 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max 6)
+next: review diff main...feature for the changed lines
 `},
 		{"no range reads from the merge base to the working tree", []string{"summary"}, 0, `review <base>..working tree (base <base>, head <feature> + uncommitted)
 7 files, 1 symbol changed (1 added, 0 removed, 0 modified), skipped: 1 lockfile, 1 generated, 1 vendored, 1 binary, 2 large
 look at:
-  empty.txt     untracked, not in git
-  u.txt         untracked, not in git
-  go.sum        dependency file, modified: 1 changed
-  go.sum        lockfile changed without a manifest change
+  empty.txt                 untracked, not in git
+  u.txt                     untracked, not in git
+  go.sum                    dependency file, modified: 1 changed
+  go.sum                    lockfile changed without a manifest change
   a.go          function B  exported, added
-  ./            code changed, no test changed
-  gen/keep.txt  2 lines changed, not parsed
-  u.txt         2 lines changed, not parsed
+  ./                        code changed, no test changed
+  gen/keep.txt              2 lines changed, not parsed
+  u.txt                     2 lines changed, not parsed
 api: 1 added, 0 removed, 0 signature changed
 tests: no test file changed (7 other files)
 sensitive: 1 file (1 dependency)
@@ -313,7 +313,7 @@ func TestRangeErrors(t *testing.T) {
 		code string
 		msg  string
 	}{
-		{"unknown ref", []string{"nope..HEAD"}, "range", `"nope" is not a commit`},
+		{"unknown ref", []string{"nope..HEAD"}, "range", `"nope" is not a commit: check the name, or fetch it first (git fetch origin <name>)`},
 		{"unknown right ref", []string{"HEAD...nope"}, "range", `"nope" is not a commit`},
 		{"a tree is not a commit", []string{"HEAD^{tree}..HEAD"}, "range", "is not a commit"},
 		{"bare ref", []string{"main"}, "usage", "is not A..B or A...B"},
@@ -371,12 +371,12 @@ func TestDefaultBranch(t *testing.T) {
 		{"origin main without local main or origin HEAD", "trunk", func(r *repo) {
 			r.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
 		}, 0, "", "HEAD~1"},
-		{"no default branch", "trunk", func(r *repo) {}, 2, "no default branch", ""},
+		{"no default branch", "trunk", func(r *repo) {}, 2, "git fetch origin main", ""},
 		{"unrelated history", "main", func(r *repo) {
 			r.git("checkout", "-q", "--orphan", "other")
 			r.write("o.txt", "o\n")
 			r.commit("orphan")
-		}, 2, "no merge base", ""},
+		}, 2, "git fetch --unshallow", ""},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {

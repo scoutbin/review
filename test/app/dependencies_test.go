@@ -79,7 +79,7 @@ func TestDependencyChangesOfAManifestInARange(t *testing.T) {
 		{"package.json", "package.json", packageBase, packageHead,
 			"  package.json  dependency file, modified: 2 added, 1 changed\n",
 			[]string{
-				"  package.json  a            dependencies, git source changed: ^1.0.0 -> github:x/a#abc\n",
+				"  package.json  a  dependencies, git source changed: ^1.0.0 -> github:x/a#abc\n",
 				"  package.json  postinstall  install script added: node setup.js\n",
 			},
 			[]string{
@@ -104,7 +104,7 @@ func TestDependencyChangesOfAManifestInARange(t *testing.T) {
 				t.Fatalf("code %d: %s", brief.code, brief.stderr)
 			}
 			for _, want := range append([]string{tc.line}, tc.notable...) {
-				if !strings.Contains(brief.stdout, want) {
+				if !strings.Contains(columns(brief.stdout), want) {
 					t.Errorf("summary lacks %q:\n%s", want, brief.stdout)
 				}
 			}
@@ -163,7 +163,7 @@ func TestNotableChangesOfOneManifestAreCapped(t *testing.T) {
 	}
 	head.WriteString("}}")
 	r := rangeOf(t, map[string]string{"package.json": "{}"}, map[string]string{"package.json": head.String()})
-	got := r.run(t, "summary", "--all", "main..feature").stdout
+	got := columns(r.run(t, "summary", "--all", "main..feature").stdout)
 	if n := strings.Count(got, "dependencies, git source added"); n != 5 {
 		t.Errorf("%d notable facts, want 5:\n%s", n, got)
 	}
@@ -204,7 +204,7 @@ func TestWorkingTreeManifestIsReadFromDisk(t *testing.T) {
 	r.write("go.mod", goModBase)
 	r.commit("c1")
 	r.write("go.mod", goModHead)
-	got := r.run(t, "summary", "--uncommitted").stdout
+	got := columns(r.run(t, "summary", "--uncommitted").stdout)
 	if want := "  go.mod  dependency file, modified: 2 added, 1 removed, 2 changed\n"; !strings.Contains(got, want) {
 		t.Errorf("summary lacks %q:\n%s", want, got)
 	}

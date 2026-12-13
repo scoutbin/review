@@ -288,10 +288,10 @@ func TestUntrackedFileSecret(t *testing.T) {
 			}
 		}
 		for _, want := range []string{
-			"  notes/dev.env:3  secret  github-token (ghp_..., 40 chars)\n  notes/dev.env    untracked, not in git\n",
+			"  notes/dev.env:3  secret  github-token (ghp_..., 40 chars)\n  notes/dev.env  untracked, not in git\n",
 			"\nsecrets: 1 (1 github-token)\n",
 		} {
-			if !strings.Contains(outs["summary"], want) {
+			if !strings.Contains(columns(outs["summary"]), want) {
 				t.Errorf("%s summary lacks %q:\n%s", scope, want, outs["summary"])
 			}
 		}
@@ -314,9 +314,9 @@ func TestSecretsRankFirstAndAreCapped(t *testing.T) {
   many.env:3  secret  aws-access-key-id (AKIA..., 20 chars)
   many.env:4  secret  aws-access-key-id (AKIA..., 20 chars)
   many.env:5  secret  aws-access-key-id (AKIA..., 20 chars)
-  many.env    untracked, not in git
+  many.env  untracked, not in git
 `
-	if !strings.Contains(got, want) || !strings.Contains(got, "\nsecrets: 7 (7 aws-access-key-id)\n") {
+	if !strings.Contains(columns(got), want) || !strings.Contains(got, "\nsecrets: 7 (7 aws-access-key-id)\n") {
 		t.Errorf("summary:\n%s", got)
 	}
 	all := r.run(t, "summary", "--uncommitted", "--all").stdout

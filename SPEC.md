@@ -40,7 +40,7 @@ review is built on two shared modules:
 - The working tree side holds staged and unstaged changes of tracked files and untracked files that are not ignored. It is in the scopes `branch`, `uncommitted` and `unstaged`. Each untracked file is read as an added file and gets the fact `untracked, not in git`. An untracked symlink is shown as its target and never followed. Only the first 5,000 untracked files are read, each up to 1 MiB, and the rest are `large` and unread.
 - Local scopes read the index and the working tree and never write to them. The staged side is read from the index blobs.
 - In a repository without commits, `--staged` and `--uncommitted` compare against the empty tree. The default range needs a commit.
-- A repository without a merge base (unrelated history, shallow clone) is an error that names the explicit range as the way out.
+- A repository without a merge base (unrelated history, shallow clone) is an error that names fetching the history (`git fetch --unshallow`, or `fetch-depth: 0` in `actions/checkout`) and the explicit range as the ways out. A ref the user names that is not a commit is an error that says to check the name or fetch it (`git fetch origin <name>`). With no default branch the error names `git fetch origin main` and the explicit range.
 - Refs are resolved to SHAs once, up front.
 - `--root <dir>` sets the repository and must itself contain `.git`, else the error is `repo`. Otherwise review walks up from the current directory to the first directory with `.git`.
 - `-` as the range reads a patch from stdin (section 3.1).
@@ -246,7 +246,8 @@ next: review diff for the changed lines
 ```
 
 - **Counts:** `N files, M symbols changed (A added, R removed, X modified)` for a range, `N files, +A -R` for a patch, with `, skipped: <counts>` when files were skipped. Files deleted as a whole add the line `deleted: N files, M lines removed` and no facts, except sensitive ones.
-- **Look at:** the ranked facts below, 10 of them, ending with `+N more, use --all` when there are more, or `look at: nothing flagged`. A sensitive file in a range is not listed again as unparsed.
+- **Look at:** the ranked facts below, 10 of them, ending with `+N more, use --all` when there are more, or `look at: nothing flagged`. A sensitive file in a range is not listed again as unparsed. The path column and the symbol column are padded to their longest cell of at most 40 bytes, so a longer cell is written in full, followed by two spaces, and does not widen the column for the other rows. When any row has a symbol, a row without one gets an empty symbol cell, so the details start in one column. A patch's `large-function` symbol is git's function name without its trailing `{`, `:` and spaces, in text and in JSON, which carry the same fact.
+- **`next:`** the last line, naming the call that shows the same change with `diff`: `next: review diff for the changed lines`, with `--uncommitted`, `--staged` or `--unstaged` after `diff` for that scope, with the range as given (`review diff A...B for the changed lines`), and `next: pipe the same patch into review diff` for a patch on stdin. `--root` is not repeated. The comment body has no such line.
 - **`api:`** (range only) `api: A added, R removed, S signature changed` or `api: no changes`.
 - **`tests:`** `tests: 3 test files changed alongside 11 other files`, with `, N deleted` after `changed` when test files were deleted as a whole (`tests: 8 test files changed, 53 deleted, alongside 60 other files`), `tests: only test files changed (N test files)` or `tests: no test file changed (N other files)`. Only test files with a grammar count: a fixture in a test directory is in neither count. review reports the fact, not whether the tests are enough.
 - **`sensitive:`** `sensitive: none` or `sensitive: 3 files (2 dependency, 1 ci)`, a file with two kinds counted in both.
@@ -254,7 +255,7 @@ next: review diff for the changed lines
 - **`complexity:`** (range only) section 7.
 - **`unparsed:`** (range only, when any) `unparsed: N files, shown as plain hunks in diff`.
 - **Patch on stdin:** the same layout without `api:` and `complexity:`, ending with `note: symbols, API and complexity need a git range` before `next:`.
-- **`--all`:** lists every fact to look at and, after the `next:` line, every file by status (`modified`, `added`, `deleted`, `renamed`, `mode`) as `  path[ (mode note)] +A -R`, the skipped files after the counts line, the secrets, a `symbols: N changed (added X, modified Y, removed Z; <kind> n)` block with every changed symbol, an `api changes: N` block with every API change (with `(was <old signature>)`), every changed function with its complexity (section 7), then the dependency and workflow blocks (sections 4.4 to 4.6).
+- **`--all`:** lists every fact to look at and, after the counts and the other lines, every file by status (`modified`, `added`, `deleted`, `renamed`, `mode`) as `  path[ (mode note)] +A -R`, the skipped files after the counts line, the secrets, a `symbols: N changed (added X, modified Y, removed Z; <kind> n)` block with every changed symbol, an `api changes: N` block with every API change (with `(was <old signature>)`), every changed function with its complexity (section 7), then the dependency and workflow blocks (sections 4.4 to 4.6), and ends with the `next:` line.
 
 **Ranking.** Facts are ordered by rank, then in a rank by size (larger first) where one applies, then path, then line.
 

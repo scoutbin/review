@@ -108,11 +108,11 @@ func (a *app) commands() []*cli.Command {
 				case prURL != "" && !pullRequestURL.MatchString(prURL):
 					return a.finish(c, usage("--pr-url must be https://<host>/<owner>/<repo>/pull/<number>"))
 				}
-				return a.run(c, func(header string, ch change.Change) string {
+				return a.run(c, func(src source, ch change.Change) string {
 					if comment {
-						return output.SummaryComment(header, ch, all, prURL)
+						return output.SummaryComment(src.header, ch, all, prURL)
 					}
-					return output.SummaryText(header, ch, all)
+					return output.SummaryText(src.header, src.next, ch, all)
 				}, output.SummaryJSON)
 			},
 		},
@@ -122,21 +122,25 @@ func (a *app) commands() []*cli.Command {
 			Args:    rangeArg,
 			Flags:   slices.Concat(rootFlag, scopeFlags),
 			Run: func(c *cli.Context) error {
-				return a.run(c, output.DiffText, output.DiffJSON)
+				return a.run(c, func(src source, ch change.Change) string {
+					return output.DiffText(src.header, ch)
+				}, output.DiffJSON)
 			},
 		},
 	}
 }
 
-// source is where a change came from, as the text header and the JSON range.
+// source is where a change came from, as the text header, the JSON range and
+// the hint that shows the same change with diff.
 type source struct {
 	header string
+	next   string
 	json   any
 }
 
 // run reads the change of the call and writes it with the renderer of the
 // output mode. It exits 1 when the change has no files.
-func (a *app) run(c *cli.Context, render func(string, change.Change) string, renderJSON func(any, change.Change) []byte) error {
+func (a *app) run(c *cli.Context, render func(source, change.Change) string, renderJSON func(any, change.Change) []byte) error {
 	ch, src, err := a.load(c)
 	if err != nil {
 		return a.finish(c, err)
@@ -144,7 +148,7 @@ func (a *app) run(c *cli.Context, render func(string, change.Change) string, ren
 	if c.Bool("json") {
 		a.env.Stdout.Write(renderJSON(src.json, ch))
 	} else {
-		io.WriteString(a.env.Stdout, render(src.header, ch))
+		io.WriteString(a.env.Stdout, render(src, ch))
 	}
 	if len(ch.Files) == 0 && ch.Skipped.Total() == 0 {
 		return &cli.ExitError{Code: 1}
@@ -185,7 +189,7 @@ func (a *app) load(c *cli.Context) (change.Change, source, error) {
 			return change.Change{}, source{}, usage("--root does not apply to a patch from stdin")
 		}
 		ch, err := a.loadPatch()
-		return ch, source{output.StdinHeader, output.Stdin}, err
+		return ch, source{output.StdinHeader, "pipe the same patch into review diff", output.Stdin}, err
 	}
 	repo, err := git.Open(root, a.deps.Dir)
 	if err != nil {
@@ -211,7 +215,14 @@ func (a *app) load(c *cli.Context) (change.Change, source, error) {
 		return change.Change{}, source{}, gitFailure(err)
 	}
 	out := output.Range{Scope: string(r.Scope), Base: r.Base, Head: r.Head, WorkingTree: r.WorkingTree()}
-	return ch, source{out.Header(), out}, nil
+	next := "review diff"
+	switch {
+	case scope != "":
+		next += " --" + string(scope)
+	case rng != "":
+		next += " " + text.Escape(rng)
+	}
+	return ch, source{out.Header(), next + " for the changed lines", out}, nil
 }
 
 // runContext ends when the time limit of a call on a repository is over.

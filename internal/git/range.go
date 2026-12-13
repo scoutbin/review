@@ -79,11 +79,11 @@ func (r Repo) Resolve(ctx context.Context, arg string) (Range, error) {
 	if err != nil {
 		return Range{}, err
 	}
-	base, err := r.commit(ctx, left)
+	base, err := r.namedCommit(ctx, left)
 	if err != nil {
 		return Range{}, err
 	}
-	head, err := r.commit(ctx, right)
+	head, err := r.namedCommit(ctx, right)
 	if err != nil {
 		return Range{}, err
 	}
@@ -124,6 +124,16 @@ func (r Repo) commit(ctx context.Context, ref string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// namedCommit resolves a ref the user typed, and says how to fetch it when it
+// is missing.
+func (r Repo) namedCommit(ctx context.Context, ref string) (string, error) {
+	sha, err := r.commit(ctx, ref)
+	if isKind(err, KindRange) {
+		return "", fail(KindRange, "%v: check the name, or fetch it first (git fetch origin <name>)", err)
+	}
+	return sha, err
+}
+
 // defaultBranch is the commit of the branch refs/remotes/origin/HEAD points
 // to, else of main or master, locally or on origin.
 func (r Repo) defaultBranch(ctx context.Context) (string, error) {
@@ -139,7 +149,7 @@ func (r Repo) defaultBranch(ctx context.Context) (string, error) {
 			return sha, err
 		}
 	}
-	return "", fail(KindRange, "no default branch: refs/remotes/origin/HEAD, main and master are missing locally and on origin, pass a range such as A..B or A...B")
+	return "", fail(KindRange, "no default branch: refs/remotes/origin/HEAD, main and master are missing locally and on origin (a shallow or single-branch clone may not have fetched them: git fetch origin main), else pass a range such as A..B or A...B")
 }
 
 // mergeBase is the best common ancestor of two commits.
@@ -148,7 +158,7 @@ func (r Repo) mergeBase(ctx context.Context, a, b string) (string, error) {
 	var exit *exitError
 	switch {
 	case errors.As(err, &exit) && exit.code == 1:
-		return "", fail(KindRange, "%.7s and %.7s have no merge base (unrelated history or a shallow clone), pass a range such as A..B", a, b)
+		return "", fail(KindRange, "%.7s and %.7s have no merge base (unrelated history or a shallow clone): in a shallow clone fetch the history (git fetch --unshallow, or fetch-depth: 0 in actions/checkout), else pass a range such as A..B", a, b)
 	case errors.As(err, &exit):
 		return "", fail(KindGit, "%s", exit.msg)
 	case err != nil:

@@ -69,7 +69,7 @@ func TestWorkflowFactsOfARange(t *testing.T) {
 				t.Fatalf("code %d: %s", brief.code, brief.stderr)
 			}
 			for _, want := range append([]string{tc.line}, tc.notable...) {
-				if !strings.Contains(brief.stdout, want) {
+				if !strings.Contains(columns(brief.stdout), want) {
 					t.Errorf("summary lacks %q:\n%s", want, brief.stdout)
 				}
 			}

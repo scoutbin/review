@@ -165,7 +165,7 @@ func Patch(c change.Change) []Fact {
 		files = append(files, Fact{Kind: LargeFile, Path: f.Path, Size: size,
 			Detail: changedDetail(f, formatting)})
 		for _, h := range f.Hunks {
-			if fn := strings.TrimSpace(h.Context); fn != "" {
+			if fn := strings.TrimRight(h.Context, " \t{:"); strings.TrimSpace(fn) != "" {
 				sizes[key{f.Path, fn}] += len(h.Lines)
 			}
 		}

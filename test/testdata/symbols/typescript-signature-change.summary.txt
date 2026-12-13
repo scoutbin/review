@@ -9,3 +9,4 @@ complexity: 3 functions changed (cyclomatic warn 10, max 20, nesting warn 4, max
   modified method t.ts:2 Svc.run(a: string, b: string): string  cyclomatic 1 -> 1, nesting 0 -> 0
   modified function t.ts:7 build(a: number, b: number): number  cyclomatic 1 -> 1, nesting 0 -> 0
   modified function t.ts:11 local(a: number, b: number)  cyclomatic 1 -> 1, nesting 0 -> 0
+next: review diff HEAD~1..HEAD for the changed lines

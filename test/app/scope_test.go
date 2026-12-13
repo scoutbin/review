@@ -65,7 +65,7 @@ func TestLocalScopes(t *testing.T) {
 				t.Errorf("want %s:\n%s", tc.files, got.stdout)
 			}
 			for _, want := range tc.lookAt {
-				if !strings.Contains(got.stdout, want) {
+				if !strings.Contains(columns(got.stdout), want) {
 					t.Errorf("summary lacks %q:\n%s", want, got.stdout)
 				}
 			}

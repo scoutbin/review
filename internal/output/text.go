@@ -235,8 +235,8 @@ const maxLookAt = 10
 
 // SummaryText renders the brief of a change: the counts, what to look at
 // first, and the aggregated facts. With all it follows with every file, symbol
-// and API change.
-func SummaryText(header string, c change.Change, all bool) string {
+// and API change. next is the hint that closes it.
+func SummaryText(header, next string, c change.Change, all bool) string {
 	var b strings.Builder
 	if len(c.Sensitive) == 0 && len(c.Secrets) == 0 && !intro(&b, header, c, all) {
 		return b.String()
@@ -271,10 +271,10 @@ func SummaryText(header string, c change.Change, all bool) string {
 	} else {
 		b.WriteString("note: symbols, API and complexity need a git range\n")
 	}
-	b.WriteString("next: review diff for the changed lines\n")
 	if all {
 		writeAll(&b, c)
 	}
+	b.WriteString("next: " + next + "\n")
 	return b.String()
 }
 
@@ -320,14 +320,16 @@ func writeLookAt(b *strings.Builder, facts []brief.Fact, all bool) {
 		shown = shown[:maxLookAt]
 	}
 	var pathW, symW int
+	var hasSymbol bool
 	for _, f := range shown {
-		pathW = max(pathW, len(place(f)))
-		symW = max(symW, len(text.Escape(symbol(f))))
+		hasSymbol = hasSymbol || symbol(f) != ""
+		pathW = columnWidth(pathW, place(f))
+		symW = columnWidth(symW, text.Escape(symbol(f)))
 	}
 	for _, f := range shown {
 		row := "  " + pad(place(f), pathW) + "  "
-		if sym := symbol(f); sym != "" {
-			row += pad(text.Escape(sym), symW) + "  "
+		if hasSymbol {
+			row += pad(text.Escape(symbol(f)), symW) + "  "
 		}
 		b.WriteString(row + text.Escape(f.Detail) + "\n")
 	}
@@ -351,6 +353,17 @@ func symbol(f brief.Fact) string {
 		return string(brief.Secret)
 	}
 	return f.Symbol
+}
+
+// maxColumn is the widest a cell may make its column. A longer cell is written
+// in full and does not widen the column for the others.
+const maxColumn = 40
+
+func columnWidth(w int, cell string) int {
+	if len(cell) > maxColumn {
+		return w
+	}
+	return max(w, len(cell))
 }
 
 func pad(s string, w int) string {

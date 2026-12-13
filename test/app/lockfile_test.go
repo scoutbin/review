@@ -162,7 +162,7 @@ func TestLargeLockfileStaysCompactInTheBrief(t *testing.T) {
 	base.WriteString("}}")
 	head.WriteString("}}")
 	r := rangeOf(t, map[string]string{"package-lock.json": base.String()}, map[string]string{"package-lock.json": head.String()})
-	got := r.run(t, "summary", "main..feature").stdout
+	got := columns(r.run(t, "summary", "main..feature").stdout)
 	if want := "  package-lock.json  dependency file, modified: 1000 changed, 995 notable not listed\n"; !strings.Contains(got, want) {
 		t.Errorf("brief lacks %q:\n%s", want, got)
 	}
