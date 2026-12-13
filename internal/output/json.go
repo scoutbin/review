@@ -135,6 +135,11 @@ type diffLine struct {
 	Text      string `json:"text"`
 	NoNewline bool   `json:"noNewline,omitempty"`
 	Context   bool   `json:"context,omitempty"`
+	// Count, Old and New describe a run of kind formatting, which stands in
+	// for its lines. Line is then its first line, in the head when it has one.
+	Count int        `json:"count,omitempty"`
+	Old   *lineRange `json:"old,omitempty"`
+	New   *lineRange `json:"new,omitempty"`
 }
 
 type summaryResults struct {
@@ -328,6 +333,17 @@ func jsonLines(lines []patch.Line) []diffLine {
 	out := []diffLine{}
 	for _, rows := range hunkRows(lines) {
 		for _, r := range rows {
+			if f := r.formatting; f != nil {
+				l := diffLine{Kind: "formatting", Count: f.count, Line: f.old.Start}
+				if f.old.Start > 0 {
+					l.Old = &f.old
+				}
+				if f.new.Start > 0 {
+					l.New, l.Line = &f.new, f.new.Start
+				}
+				out = append(out, l)
+				continue
+			}
 			l := diffLine{Kind: "removed", Line: r.old, Text: r.text, NoNewline: r.noNewline}
 			switch r.sign {
 			case '+':

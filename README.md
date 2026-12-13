@@ -95,7 +95,7 @@ modified function encloses(outer, inner *symbols.Symbol) bool  cyclomatic 2 -> 4
  	return outer.StartLine <= inner.StartLine && inner.EndLine <= outer.EndLine
 ```
 
-`review diff` is the drill-down. It prints the changed lines, grouped by file and then by changed symbol, with one context line above and below each run of changed lines. Comment lines directly above a symbol belong to that symbol. A removed symbol shows its signature, and a deleted file shows its line count. Files without a grammar show plain hunks. A modified function shows `cyclomatic B -> A` when its complexity changed.
+`review diff` is the drill-down. It prints the changed lines, grouped by file and then by changed symbol, with one context line above and below each run of changed lines. Comment lines directly above a symbol belong to that symbol. A removed symbol shows its signature, a deleted file shows its line count, and a run of lines that only change formatting (whitespace, table alignment, rewrapped lines, blank lines) shows as one line, `formatting only, N lines (old S-E, new S-E)`. Whitespace inside a line, and indentation in Python, YAML and Makefiles, still count as changes. Files without a grammar show plain hunks. A modified function shows `cyclomatic B -> A` when its complexity changed.
 
 `review summary` is the brief, and bare `review` runs it. `--all` lists every fact to look at, every file, changed symbol and API change, and every changed function with its complexity before and after.
 
@@ -125,7 +125,7 @@ With no range, no scope flag and no `--root`, review reads a unified diff from s
 
 ### Output
 
-Text is compact markdown with no color when stdout is not a terminal. `--json` writes one document per call with a `schema` field (`review/1`). On exit 2 with `--json`, stdout holds an error document. Other global flags: `--no-color` (also set by `NO_COLOR`) and `-h` or `--help`.
+Text is plain, uncoloured and line-oriented. `--comment` writes markdown. `--json` writes one document per call with a `schema` field (`review/1`). On exit 2 with `--json`, stdout holds an error document. Other global flags: `--no-color` (also set by `NO_COLOR`) and `-h` or `--help`.
 
 Complexity is cyclomatic and nesting depth, measured only for changed functions. Only functions that cross a threshold appear in the brief. A function in a language without a table, or with a syntax error inside it, is reported as unmeasured, never as 0. Complexity never changes the exit code.
 

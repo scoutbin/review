@@ -67,14 +67,20 @@ type Hunk struct {
 // After the one just below it, set on its last line. Of the context a patch
 // holds only these two are kept. A context line is never a changed line: it is
 // not in Hunk.Lines.
+//
+// Formatting and FormattingRun are set by the change package: Formatting on a
+// line that only changes formatting, FormattingRun on every line of a run that
+// does so as a whole.
 type Line struct {
-	Added     bool
-	Start     bool
-	NoNewline bool
-	Num       int
-	Text      string
-	Before    *Context
-	After     *Context
+	Added         bool
+	Start         bool
+	NoNewline     bool
+	Formatting    bool
+	FormattingRun bool
+	Num           int
+	Text          string
+	Before        *Context
+	After         *Context
 }
 
 // Context is an unchanged line, with its number in the old and the new file.

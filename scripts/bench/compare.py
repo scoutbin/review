@@ -63,6 +63,7 @@ HUNK = re.compile(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 FILE_HEAD = re.compile(r"^(?P<path>\S.*) \((?P<status>added|modified|deleted|renamed|mode)(?:[ ,][^)]*)?\)$")
 RUN = re.compile(r"^@@ (?:-(\d+)(?:,\d+)? ?)?(?:\+(\d+)(?:,\d+)? ?)?@@")
 REMOVED_SYM = re.compile(r"^removed .*  lines (\d+)(?:-(\d+))?$")
+FORMATTING = re.compile(r"^formatting only, \d+ lines? \((?:old (\d+)-(\d+))?(?:, )?(?:new (\d+)-(\d+))?\)$")
 
 
 def run(cmd, cwd, stdin=None):
@@ -159,8 +160,10 @@ def reason(b):
 
 
 def parse_review(text):
-    """Return (files, shown, deleted, removed_symbols) from review's text output."""
-    files, shown, deleted, removed, cur = [], Counter(), {}, {}, None
+    """Return (files, shown, deleted, removed_symbols, formatting) from review's text output.
+
+    formatting maps a path to the (side, start, end) ranges of its formatting only runs."""
+    files, shown, deleted, removed, formatting, cur = [], Counter(), {}, {}, {}, None
     old = new = 0
     in_skipped = False
     for line in text.split("\n"):
@@ -184,6 +187,12 @@ def parse_review(text):
             continue
         if line.startswith(("review ", "skipped:", "no changes")) or not line:
             continue
+        m = FORMATTING.match(line)
+        if m and cur:
+            for side, a, b in (("old", m[1], m[2]), ("new", m[3], m[4])):
+                if a:
+                    formatting.setdefault(cur, []).append((side, int(a), int(b)))
+            continue
         m = REMOVED_SYM.match(line)
         if m and cur:
             removed.setdefault(cur, []).append((int(m[1]), int(m[2] or m[1])))
@@ -195,53 +204,57 @@ def parse_review(text):
             if m["status"] == "deleted":
                 n = re.search(r", (\d+) lines?\)$", line)
                 deleted[cur] = int(n[1]) if n else None
-    return files, shown, deleted, removed
+    return files, shown, deleted, removed, formatting
 
 
-def collapsed_kind(path, line, deleted, removed):
+def collapsed_kind(path, line, deleted, removed, formatting, side="old"):
     if path in deleted:
         return "file"
     if any(s <= line <= e for s, e in removed.get(path, [])):
         return "symbol"
+    if any(d == side and s <= line <= e for d, s, e in formatting.get(path, [])):
+        return "formatting"
     return None
 
 
 def quality(raw, review_text):
     """Compare the changed lines of a raw patch with those review prints."""
     blocks = parse_patch(raw)
-    files, shown, deleted, removed = parse_review(review_text)
+    files, shown, deleted, removed, formatting = parse_review(review_text)
     listed = set(files)
     kept = [b for b in blocks if b.path in listed]
     added = [(b.path, "+", n, t) for b in kept for n, t, _ in b.added]
     rem = [(b.path, "-", n, t) for b in kept for n, t, _ in b.removed]
     pool = Counter(shown)
     lost_added = []
+    counts = Counter()
     for k in added:
         if pool[k] > 0:
             pool[k] -= 1
+        elif collapsed_kind(k[0], k[2], deleted, removed, formatting, "new") == "formatting":
+            counts["formatting_added"] += 1
         else:
             lost_added.append(k)
-    counts = Counter()
     lost_removed, named_files, named_syms = [], set(), set()
     for k in rem:
         if pool[k] > 0:
             pool[k] -= 1
             counts["shown"] += 1
             continue
-        c = collapsed_kind(k[0], k[2], deleted, removed)
+        c = collapsed_kind(k[0], k[2], deleted, removed, formatting)
         if c is None:
             lost_removed.append(k)
             continue
         counts[c] += 1
         if c == "file":
             named_files.add(k[0])
-        else:
+        elif c == "symbol":
             named_syms.add((k[0], next(r for r in removed[k[0]] if r[0] <= k[2] <= r[1])))
     counts_ok = all(deleted[p] is None or deleted[p] == sum(1 for k in rem if k[0] == p) for p in named_files)
     return {"blocks": blocks, "kept": kept, "added": len(added), "added_found": len(added) - len(lost_added),
             "lost_added": lost_added, "removed": len(rem), "counts": counts, "lost_removed": lost_removed,
             "files": named_files, "symbols": named_syms, "deleted_counts_ok": counts_ok,
-            "deleted": deleted, "removed_symbols": removed}
+            "deleted": deleted, "removed_symbols": removed, "formatting": formatting}
 
 
 def attribution(doc):
@@ -250,12 +263,12 @@ def attribution(doc):
         in_sym = set()
         for s in f["symbols"]:
             for c in s.get("changes") or []:
-                if c["kind"] != "context":
+                if c["kind"] not in ("context", "formatting"):
                     in_sym.add((c["kind"], c["line"], c["text"]))
         sym += len(in_sym)
         for h in f["hunks"]:
             for c in h["lines"]:
-                if c["kind"] == "context":
+                if c["kind"] in ("context", "formatting"):
                     continue
                 if (c["kind"], c["line"], c["text"]) in in_sym:
                     double += 1
@@ -266,7 +279,7 @@ def attribution(doc):
     return sym, hunk_parsed, hunk_plain, double
 
 
-def noise(blocks, listed, deleted, removed):
+def noise(blocks, listed, deleted, removed, formatting):
     cat = Counter()
     skipped = Counter()
     for b in blocks:
@@ -279,7 +292,7 @@ def noise(blocks, listed, deleted, removed):
         cat["context"] += b.context
         cat["kept"] += b.hunkhead + b.other
         for n, _, size in b.removed:
-            cat["collapsed" if collapsed_kind(b.path, n, deleted, removed) else "kept"] += size
+            cat["collapsed" if collapsed_kind(b.path, n, deleted, removed, formatting) else "kept"] += size
         cat["kept"] += sum(size for _, _, size in b.added)
     return cat, skipped
 
@@ -311,7 +324,7 @@ def analyse(name, repo, a, b, shape):
     sym, hunk_parsed, hunk_plain, double = attribution(doc)
     blocks = parse_patch(base3["out"])
     listed = {f["path"] for f in doc["results"]["files"]}
-    cat, skipped = noise(blocks, listed, q["deleted"], q["removed_symbols"])
+    cat, skipped = noise(blocks, listed, q["deleted"], q["removed_symbols"], q["formatting"])
     expected = Counter()
     for k, v in doc["skipped"].items():
         expected["generated" if k in ("generated", "minified", "large") else k] += v
@@ -375,23 +388,23 @@ def main():
     print(f"Total median ms: " + ", ".join(f"{label.strip('`')} {t['ms']:,.0f}" for (label, _), t in zip(results[0]["cmds"], tot)) + "\n")
 
     print("## Retention and collapsed lines\n")
-    rows, A, AF, AP, APF, R, S, F, SY, L = [], 0, 0, 0, 0, 0, 0, 0, 0, 0
+    rows, A, AF, AP, APF, R, S, F, SY, FM, L = [], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     for r in results:
         q, qp = r["q"], r["qp"]
         c = q["counts"]
-        coll = c["file"] + c["symbol"]
+        coll = c["file"] + c["symbol"] + c["formatting"]
         rows.append([r["name"], q["added"], f"{q['added_found'] / q['added'] * 100:.1f}%" if q["added"] else "n/a",
                      f"{qp['added_found'] / qp['added'] * 100:.1f}%" if qp["added"] else "n/a",
-                     q["removed"], c["shown"], c["file"], c["symbol"],
+                     q["removed"], c["shown"], c["file"], c["symbol"], c["formatting"],
                      f"{coll / q['removed'] * 100:.0f}%" if q["removed"] else "n/a",
                      len(q["lost_removed"])])
         A += q["added"]; AF += q["added_found"]; AP += qp["added"]; APF += qp["added_found"]
-        R += q["removed"]; S += c["shown"]; F += c["file"]; SY += c["symbol"]; L += len(q["lost_removed"])
-    rows.append(["**Total**", A, f"**{AF / A * 100:.1f}%**", f"**{APF / AP * 100:.1f}%**", R, S, F, SY,
-                 f"**{(F + SY) / R * 100:.0f}%**", L])
+        R += q["removed"]; S += c["shown"]; F += c["file"]; SY += c["symbol"]; FM += c["formatting"]; L += len(q["lost_removed"])
+    rows.append(["**Total**", A, f"**{AF / A * 100:.1f}%**", f"**{APF / AP * 100:.1f}%**", R, S, F, SY, FM,
+                 f"**{(F + SY + FM) / R * 100:.0f}%**", L])
     table(["Range", "Added lines", "Retained (diff)", "Retained (pipe)", "Removed lines", "Shown", "Collapsed, file deleted",
-           "Collapsed, symbol removed", "Collapsed share", "Lost"], rows)
-    print("Collapsed removed lines are named by their file (`deleted, N lines`) or their symbol (`removed ... lines S-E`):")
+           "Collapsed, symbol removed", "Collapsed, formatting only", "Collapsed share", "Lost"], rows)
+    print("Collapsed removed lines are named by their file (`deleted, N lines`) their symbol (`removed ... lines S-E`) or a `formatting only` marker (added lines in such a run count as retained):")
     for r in results:
         q = r["q"]
         print(f"- {r['name']}: {len(q['files'])} deleted files, {len(q['symbols'])} removed symbols, "

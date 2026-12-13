@@ -88,6 +88,46 @@ type row struct {
 	old, new  int
 	text      string
 	noNewline bool
+	// formatting is set on the one row that stands for a run of formatting
+	// only lines.
+	formatting *formattingRun
+}
+
+// formattingRun is a run of formatting only lines, which is shown as its
+// count and the line ranges it spans. A side with no lines has no range.
+type formattingRun struct {
+	count    int
+	old, new lineRange
+}
+
+func formattingOf(run []patch.Line) row {
+	f := &formattingRun{count: len(run)}
+	for _, l := range run {
+		r := &f.old
+		if l.Added {
+			r = &f.new
+		}
+		if r.Start == 0 {
+			r.Start = l.Num
+		}
+		r.End = l.Num
+	}
+	return row{formatting: f}
+}
+
+func (f formattingRun) String() string {
+	var sides []string
+	if f.old.Start > 0 {
+		sides = append(sides, "old "+strconv.Itoa(f.old.Start)+"-"+strconv.Itoa(f.old.End))
+	}
+	if f.new.Start > 0 {
+		sides = append(sides, "new "+strconv.Itoa(f.new.Start)+"-"+strconv.Itoa(f.new.End))
+	}
+	return "formatting only, " + count(f.count, "line") + " (" + strings.Join(sides, ", ") + ")"
+}
+
+func formatted(run []patch.Line) bool {
+	return slices.IndexFunc(run, func(l patch.Line) bool { return !l.FormattingRun }) < 0
 }
 
 func contextRow(c *patch.Context) row {
@@ -108,6 +148,11 @@ func hunkRows(lines []patch.Line) [][]row {
 	var out [][]row
 	var last *patch.Context
 	for _, run := range runs(lines) {
+		if formatted(run) {
+			out = append(out, []row{formattingOf(run)})
+			last = nil
+			continue
+		}
 		before, after := run[0].Before, run[len(run)-1].After
 		if last != nil && before != nil && before.New <= last.New+1 {
 			if before.New > last.New {
@@ -130,9 +175,14 @@ func hunkRows(lines []patch.Line) [][]row {
 	return out
 }
 
-// writeHunk writes the line of a hunk, as git does, and then its rows. A side
+// writeHunk writes the line of a hunk, as git does, and then its rows. A run
+// of formatting only lines is one line in place of both. A side
 // with no rows has no range, and a count of 1 is left out.
 func writeHunk(b *strings.Builder, rows []row, context string) {
+	if rows[0].formatting != nil {
+		b.WriteString(rows[0].formatting.String() + "\n")
+		return
+	}
 	oldStart, oldCount, newStart, newCount := 0, 0, 0, 0
 	for _, r := range rows {
 		if r.old > 0 {

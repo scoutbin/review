@@ -100,14 +100,22 @@
       }
     },
     "status": { "enum": ["added", "deleted", "modified", "renamed", "mode"] },
+    "lineRange": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "type": "integer" },
+        "end": { "type": "integer" }
+      }
+    },
     "line": {
       "type": "object",
       "required": ["kind", "line", "text"],
       "properties": {
-        "kind": { "enum": ["added", "removed", "context"] },
+        "kind": { "enum": ["added", "removed", "context", "formatting"] },
         "line": {
           "type": "integer",
-          "description": "The number in the base for a removed line, and in the head for an added or a context line."
+          "description": "The number in the base for a removed line, and in the head for an added or a context line. For a formatting run, its first line in the head, or in the base when it has none in the head."
         },
         "text": { "type": "string" },
         "noNewline": {
@@ -117,6 +125,19 @@
         "context": {
           "type": "boolean",
           "description": "Set on an unchanged line shown above or below a run of changed lines, which has kind context. Absent on a changed line."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Only on kind formatting: the number of changed lines of a run that only changes formatting, which this entry stands in for. Its text is empty."
+        },
+        "old": {
+          "$ref": "#/$defs/lineRange",
+          "description": "Only on kind formatting: the removed lines of the run, in the base. Absent when the run removes none."
+        },
+        "new": {
+          "$ref": "#/$defs/lineRange",
+          "description": "Only on kind formatting: the added lines of the run, in the head. Absent when the run adds none."
         }
       }
     },

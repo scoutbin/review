@@ -126,7 +126,11 @@ func New(files []patch.File, marks map[string]string) Change {
 			reason = skip(f, marks[f.Path])
 		}
 		added, removed := counts(f)
-		masked, found, over := maskSecrets(f, MaxSecrets-len(c.Secrets))
+		marked := f
+		if reason == "" {
+			marked = markFormatting(f)
+		}
+		masked, found, over := maskSecrets(marked, MaxSecrets-len(c.Secrets))
 		c.Secrets, c.SecretsUnlisted = append(c.Secrets, found...), c.SecretsUnlisted+over
 		switch reason {
 		case "":
